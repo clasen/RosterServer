@@ -124,3 +124,55 @@ it('stores and reads back a certificate with greenlock-store-fs', { skip: !hasOp
     const keypair = await store.certificates.checkKeypair(opts);
     assert.equal(keypair.privateKeyPem.trim(), privkey.trim());
 });
+
+it('writes private keys and account keys readable by the owner only', { skip: (process.platform === 'win32' && 'POSIX modes') || (!hasOpenssl() && 'openssl not installed') }, async () => {
+    const pair = await Keypairs.generate({ kty: 'EC' });
+    const privkey = await Keypairs.export({ jwk: pair.private });
+    const keyFile = path.join(tmp, 'perm-key.pem');
+    const certFile = path.join(tmp, 'perm-cert.pem');
+    fs.writeFileSync(keyFile, privkey);
+    execFileSync('openssl', ['req', '-x509', '-key', keyFile, '-out', certFile, '-subj', '/CN=perm.example',
+        '-days', '30'], { stdio: 'ignore' });
+    const cert = fs.readFileSync(certFile, 'utf8');
+    const mode = file => fs.statSync(file).mode & 0o777;
+
+    const base = path.join(tmp, 'perm.d');
+    const store = await plugins._loadStore({ module: 'greenlock-store-fs', basePath: base });
+    const opts = { subject: 'perm.example', altnames: ['perm.example'], certificate: {} };
+    const write = async () => {
+        await store.certificates.setKeypair({ ...opts, keypair: { privateKeyPem: privkey } });
+        await store.certificates.set({ ...opts, pems: { cert, chain: cert, privkey } });
+        await store.accounts.setKeypair({ ...opts, account: { id: 'acct-1' }, email: 'ops@example.com',
+            keypair: { privateKeyJwk: pair.private } });
+    };
+    const files = () => {
+        const out = [];
+        (function find(dir) {
+            for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+                const p = path.join(dir, e.name);
+                if (e.isDirectory()) find(p);
+                else out.push(p);
+            }
+        })(base);
+        return out;
+    };
+
+    await write();
+    const live = path.dirname(files().find(f => path.basename(f) === 'privkey.pem'));
+    // Files left readable by an earlier version get tightened on the next write.
+    for (const f of files()) fs.chmodSync(f, 0o644);
+    fs.writeFileSync(path.join(live, 'bundle.pem.bak'), 'old');
+    fs.chmodSync(path.join(live, 'bundle.pem.bak'), 0o644);
+    await write();
+
+    assert.equal(mode(path.join(live, 'privkey.pem')), 0o600);
+    assert.equal(mode(path.join(live, 'bundle.pem')), 0o600);
+    assert.equal(mode(path.join(live, 'bundle.pem.bak')), 0o600);
+    const accountFiles = files().filter(f => f.includes(path.sep + 'accounts' + path.sep));
+    assert.equal(accountFiles.length, 1);
+    assert.equal(mode(accountFiles[0]), 0o600);
+    // Directories the store created for the account are owner-only.
+    assert.equal(mode(path.dirname(accountFiles[0])), 0o700);
+    // Public files keep the default mode.
+    assert.notEqual(mode(path.join(live, 'cert.pem')) & 0o044, 0);
+});

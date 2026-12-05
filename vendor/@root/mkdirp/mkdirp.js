@@ -18,7 +18,8 @@ function mkdirp(opts, cb) {
 
   // normalize doesn't account for "../my-sibling/my-neice"
   opts.name = path.resolve(opts.name);
-  fs.mkdir(opts.name, function (err) {
+  // Patched (roster-server): honor opts.mode for every directory created.
+  fs.mkdir(opts.name, { mode: opts.mode }, function (err) {
     // All's well if all's well
     if (!err) { cb(null, null); return; }
 

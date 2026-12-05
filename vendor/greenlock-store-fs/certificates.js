@@ -104,17 +104,22 @@ certificates.setKeypair = function(opts) {
 
     // Ignore.
     // Just specific implementation details.
-    return mkdirpAsync(
+    return U._mkdir(
+        mkdirpAsync,
         U._tameWild(path.dirname(privkeyPath(store, opts)), opts.subject)
     ).then(function() {
         // keypair is normally an opaque object, but here it's a PEM for the FS (for things like Apache and Nginx)
-        return writeFileAsync(
-            U._tameWild(privkeyPath(store, opts), opts.subject),
-            keypair.privateKeyPem,
-            "ascii"
-        ).then(function() {
-            return null;
-        });
+        var pathname = U._tameWild(privkeyPath(store, opts), opts.subject);
+        return U._restrictFile(pathname)
+            .then(function() {
+                return writeFileAsync(pathname, keypair.privateKeyPem, {
+                    encoding: "ascii",
+                    mode: U.SECRET_FILE_MODE
+                });
+            })
+            .then(function() {
+                return null;
+            });
     });
 };
 
@@ -132,17 +137,20 @@ certificates.set = function(opts) {
 
     // Ignore
     // Just implementation specific details (writing lots of combinatons of files)
-    return mkdirpAsync(path.dirname(certPath(store, opts)))
+    return U._mkdir(mkdirpAsync, path.dirname(certPath(store, opts)))
         .then(function() {
-            return mkdirpAsync(
+            return U._mkdir(
+        mkdirpAsync,
                 path.dirname(U._tameWild(chainPath(store, opts), opts.subject))
             ).then(function() {
-                return mkdirpAsync(
+                return U._mkdir(
+        mkdirpAsync,
                     path.dirname(
                         U._tameWild(fullchainPath(store, opts), opts.subject)
                     )
                 ).then(function() {
-                    return mkdirpAsync(
+                    return U._mkdir(
+        mkdirpAsync,
                         path.dirname(
                             U._tameWild(bundlePath(store, opts), opts.subject)
                         )
@@ -156,6 +164,16 @@ certificates.set = function(opts) {
                             pems.cert,
                             pems.chain
                         ].join("\n"); // for HAProxy
+                        // bundle.pem holds the private key. safe-replace keeps the previous
+                        // file as bundle.pem.bak, so restrict both before replacing.
+                        var bundleFile = U._tameWild(
+                            bundlePath(store, opts),
+                            opts.subject
+                        );
+                        return Promise.all([
+                            U._restrictFile(bundleFile),
+                            U._restrictFile(sfs.baknamefn(bundleFile))
+                        ]).then(function() {
                         return PromiseA.all([
                             sfs.writeFileAsync(
                                 U._tameWild(
@@ -189,9 +207,10 @@ certificates.set = function(opts) {
                                     opts.subject
                                 ),
                                 bundlePem,
-                                "ascii"
+                                { encoding: "ascii", mode: U.SECRET_FILE_MODE }
                             )
                         ]);
+                        });
                     });
                 });
             });

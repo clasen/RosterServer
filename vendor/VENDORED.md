@@ -80,6 +80,13 @@ git history (`git log -- vendor/greenlock`):
   `bluebird` whenever the host application had it installed.
 - **`greenlock-store-fs`** `promise.js`: uses native promises and no longer
   assigns `util.promisify` onto the global `Promise` or falls back to `bluebird`.
+- **`greenlock-store-fs`** `utils.js`, `certificates.js`, `accounts.js`:
+  `privkey.pem`, `bundle.pem`, `bundle.pem.bak` and account key files are
+  written with mode `0600`, and existing ones are restricted before they are
+  overwritten. Directories the store creates get `0700`. Upstream used the
+  process umask, usually leaving keys readable by every local user.
+- **`@root/mkdirp`** `mkdirp.js`: accepts `opts.mode` for the directories it
+  creates.
 - **`greenlock`** `lib/vendored.js` (added), `plugins.js`,
   `lib/manager-wrapper.js`: plugin names resolve to the vendored copies.
 

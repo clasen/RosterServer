@@ -75,17 +75,19 @@ accounts.setKeypair = function(opts) {
 
     // Ignore.
     // Just implementation specific details here.
-    return mkdirpAsync(accountsDir(store, opts))
+    return U._mkdir(mkdirpAsync, accountsDir(store, opts))
         .then(function() {
             var pathname = path.join(
                 accountsDir(store, opts),
                 sanitizeFilename(id) + ".json"
             );
-            return writeFileAsync(
-                U._tameWild(pathname, opts.subject),
-                keyblob,
-                "utf8"
-            );
+            pathname = U._tameWild(pathname, opts.subject);
+            return U._restrictFile(pathname).then(function() {
+                return writeFileAsync(pathname, keyblob, {
+                    encoding: "utf8",
+                    mode: U.SECRET_FILE_MODE
+                });
+            });
         })
         .then(function() {
             // This is your job: return null, not undefined

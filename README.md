@@ -312,6 +312,8 @@ Pass this as the constructor's `dnsChallenge` option. To use another provider, i
 
 New certificates use an `EC-P256` key by default, which makes each full TLS handshake much cheaper for the server than an RSA key. Clients that cannot negotiate ECDSA, such as Windows XP or Android 2.x, need `serverKeyType: 'RSA-2048'`. The key type applies to certificates issued after it is set: renewal reuses a certificate's existing key, so certificates issued before 3.2.0 keep their RSA key. To move an existing name to the configured key type, remove its directory under `greenlockStorePath/live/` and restart; Roster issues a new certificate on the first connection for that name.
 
+Files holding private keys are readable by their owner only: `privkey.pem`, `bundle.pem` (key, certificate and chain, for HAProxy), and the ACME account keys under `accounts/` are written with mode `0600`, and directories Roster creates under `greenlockStorePath` with `0700`. Files left readable by earlier versions are restricted the next time they are written; existing directories keep their mode. Run any other server that reads these keys, such as HAProxy or nginx, as the same user or as root.
+
 Roster's file-based SNI resolvers cache TLS contexts and detect changed certificate files through metadata, including updates from another process. Concurrent requests for the same certificate name share loads and checks. Standalone startup reuses the initialized certificate runtime and Roster's cancellable renewal loop. Loading an existing certificate does not itself force renewal.
 
 ## Post-quantum TLS (ML-KEM)

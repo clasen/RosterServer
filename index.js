@@ -564,7 +564,8 @@ class Roster {
         const configPath = path.join(configDir, 'config.json');
 
         if (!fs.existsSync(configDir)) {
-            fs.mkdirSync(configDir, { recursive: true });
+            // Owner-only: it holds account keys and private keys.
+            fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
         }
 
         const sitesConfig = [];
