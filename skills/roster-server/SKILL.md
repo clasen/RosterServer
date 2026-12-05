@@ -67,9 +67,8 @@ A virtual request listener owns its request even before it ends the response. Ro
 ## Certificates and plugins
 
 - Use `staging: true` for ACME test issuance when requested. `init()` alone does not bind the HTTP challenge listener.
-- Wildcard certificates require DNS-01. The default CLI wrapper needs manual TXT records unless an API provider is configured; `dnsChallenge: false` disables that integration, not HTTPS.
-- Linode mode uses `ROSTER_DNS_PROVIDER=linode` and `LINODE_API_KEY` from the application's secret configuration; a key also selects Linode when no provider is set. With an explicit `dnsChallenge` object, include `module: 'acme-dns-01-cli'` to select the wrapper.
-- For unattended Linode operation that must fail rather than fall back to manual DNS, set `dnsChallenge.dnsApiFallbackToManual: false`. Keep other provider choices explicit.
+- Wildcard certificates require DNS-01. The default CLI wrapper needs manual TXT records (it has no provider API integration); `dnsChallenge: false` disables that integration, not HTTPS.
+- With an explicit `dnsChallenge` object, include `module: 'acme-dns-01-cli'` to select the wrapper. For automatic TXT records, use a provider's Greenlock DNS plugin installed in the application and keep that choice explicit.
 - `combineWildcardCerts` combines apex/www/wildcard issuance using DNS-01; `disableWildcard` ignores wildcard sites. Do not enable either as a generic troubleshooting step.
 - `ensureCertificate(name)` loads existing PEMs or issues missing ones; `loadCertificate(name)` only reads files. Neither means “force renewal.” File-based SNI caches detect certificate changes on supported runtimes.
 - Post-quantum TLS: `postQuantum` (default `'prefer'`) sets the hybrid `X25519MLKEM768` key exchange first on every HTTPS server Roster creates; `'require'` throws at construction when the runtime lacks ML-KEM; `false` leaves the runtime's groups. Warnings use `process.emitWarning` with code `ROSTER_POST_QUANTUM`. Socket sites that terminate TLS should pass `ecdhCurve: Roster.postQuantumEcdhCurve`.

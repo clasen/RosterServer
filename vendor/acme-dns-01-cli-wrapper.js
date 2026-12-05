@@ -121,22 +121,6 @@ module.exports.create = function create(config = {}) {
         resolver.setServers([server]);
         return { server, resolver };
     });
-    const normalizeProvider = (value) => String(value || '').trim().toLowerCase();
-    const configuredProvider = normalizeProvider(
-        config.provider
-        || process.env.ROSTER_DNS_PROVIDER
-        || (config.linodeApiKey || process.env.LINODE_API_KEY ? 'linode' : '')
-    );
-    const isLinodeProvider = configuredProvider === 'linode';
-    const dnsApiFallbackToManual = config.dnsApiFallbackToManual !== undefined
-        ? parseBool(config.dnsApiFallbackToManual, true)
-        : parseBool(process.env.ROSTER_DNS_API_FALLBACK_TO_MANUAL, true);
-    const linodeApiKey = config.linodeApiKey
-        || process.env.LINODE_API_KEY
-        || '';
-    const linodeApiBase = String(config.linodeApiBase || process.env.LINODE_API_BASE_URL || 'https://api.linode.com/v4').replace(/\/+$/, '');
-    const txtRecordTtl = Number.isFinite(config.txtRecordTtl) ? Math.max(30, Number(config.txtRecordTtl)) : 60;
-
     function sleep(ms) {
         return new Promise((resolve) => setTimeout(resolve, ms));
     }
@@ -236,148 +220,6 @@ module.exports.create = function create(config = {}) {
 
     const presentedByHost = new Map();
     const presentedByAltname = new Map();
-    const linodeTxtRecordsByHost = new Map();
-    const linodeZoneCache = new Map();
-
-    function buildZoneCandidates({ dnsHost, altname }) {
-        const candidates = new Set();
-        const add = (value) => {
-            const normalized = String(value || '').replace(/\.$/, '').toLowerCase();
-            if (!normalized) return;
-            const labels = normalized.split('.').filter(Boolean);
-            for (let i = 0; i <= labels.length - 2; i += 1) {
-                candidates.add(labels.slice(i).join('.'));
-            }
-        };
-
-        // Prefer apex zone when validating www.<domain> challenges so records are
-        // created in the commonly delegated parent zone (e.g. tagnu.com).
-        if (altname) {
-            const normalizedAltname = String(altname).replace(/^\*\./, '').replace(/\.$/, '').toLowerCase();
-            if (normalizedAltname.startsWith('www.')) {
-                add(normalizedAltname.slice(4));
-            }
-        }
-        if (dnsHost) {
-            const normalizedDnsHost = String(dnsHost).replace(/^_acme-challenge\./, '').replace(/^_greenlock-[^.]+\./, '');
-            add(normalizedDnsHost);
-        }
-        if (altname) {
-            add(String(altname).replace(/^\*\./, ''));
-        }
-        return Array.from(candidates);
-    }
-
-    function linodeRecordNameForHost(dnsHost, zone) {
-        const host = String(dnsHost || '').replace(/\.$/, '').toLowerCase();
-        const normalizedZone = String(zone || '').replace(/\.$/, '').toLowerCase();
-        if (!host || !normalizedZone) return '';
-        if (host === normalizedZone) return '';
-        if (!host.endsWith(`.${normalizedZone}`)) return '';
-        return host.slice(0, host.length - normalizedZone.length - 1);
-    }
-
-    async function linodeRequest(pathname, method = 'GET', body) {
-        const apiKey = String(linodeApiKey || '').trim();
-        if (!apiKey) {
-            throw new Error('Linode API key not configured. Set LINODE_API_KEY.');
-        }
-        if (typeof fetch !== 'function') {
-            throw new Error('Global fetch is unavailable in this runtime; cannot call Linode DNS API.');
-        }
-        const response = await fetch(`${linodeApiBase}${pathname}`, {
-            method,
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-            },
-            ...(body ? { body: JSON.stringify(body) } : {})
-        });
-
-        if (!response.ok) {
-            let details = '';
-            try {
-                details = await response.text();
-            } catch {
-                details = '';
-            }
-            throw new Error(`Linode API ${method} ${pathname} failed (${response.status}): ${details || response.statusText}`);
-        }
-        if (response.status === 204) return null;
-        return response.json();
-    }
-
-    async function resolveLinodeZone(zone) {
-        const normalizedZone = String(zone || '').trim().toLowerCase();
-        if (!normalizedZone) return null;
-        if (linodeZoneCache.has(normalizedZone)) return linodeZoneCache.get(normalizedZone);
-
-        const domainsResult = await linodeRequest('/domains?page_size=500', 'GET');
-        const domains = Array.isArray(domainsResult?.data) ? domainsResult.data : [];
-        const matched = domains.find((entry) => String(entry?.domain || '').trim().toLowerCase() === normalizedZone);
-        if (!matched?.id) return null;
-
-        const zoneInfo = { id: matched.id, domain: String(matched.domain || normalizedZone) };
-        linodeZoneCache.set(normalizedZone, zoneInfo);
-        return zoneInfo;
-    }
-
-    async function linodeUpsertTxtRecord(dnsHost, dnsAuthorization, altname) {
-        const zoneCandidates = buildZoneCandidates({ dnsHost, altname });
-        let lastError = null;
-
-        for (const zone of zoneCandidates) {
-            let zoneInfo = null;
-            try {
-                zoneInfo = await resolveLinodeZone(zone);
-            } catch (error) {
-                lastError = error;
-                continue;
-            }
-            if (!zoneInfo?.id) continue;
-
-            const recordName = linodeRecordNameForHost(dnsHost, zone);
-            if (!recordName && dnsHost !== zone) continue;
-
-            const zoneId = zoneInfo.id;
-            const recordsResult = await linodeRequest(`/domains/${zoneId}/records?page_size=500`, 'GET');
-            const existing = Array.isArray(recordsResult?.data) ? recordsResult.data : [];
-            const sameRecord = existing.find((record) =>
-                record?.type === 'TXT'
-                && String(record?.name || '') === String(recordName || '')
-                && String(record?.target || '') === String(dnsAuthorization || '')
-            );
-
-            if (sameRecord && sameRecord.id) {
-                linodeTxtRecordsByHost.set(dnsHost, { zone, zoneId, id: sameRecord.id });
-                return { zone, zoneId, id: sameRecord.id, reused: true };
-            }
-
-            const created = await linodeRequest(`/domains/${zoneId}/records`, 'POST', {
-                type: 'TXT',
-                name: recordName,
-                target: dnsAuthorization,
-                ttl_sec: txtRecordTtl
-            });
-
-            if (created?.id) {
-                linodeTxtRecordsByHost.set(dnsHost, { zone, zoneId, id: created.id });
-                return { zone, zoneId, id: created.id, reused: false };
-            }
-        }
-
-        if (lastError) throw lastError;
-        throw new Error(`Unable to map ${dnsHost} to a Linode DNS zone`);
-    }
-
-    async function linodeRemoveTxtRecord(dnsHost) {
-        const stored = linodeTxtRecordsByHost.get(dnsHost);
-        if (!stored?.zoneId || !stored?.id) return false;
-        await linodeRequest(`/domains/${stored.zoneId}/records/${stored.id}`, 'DELETE');
-        linodeTxtRecordsByHost.delete(dnsHost);
-        return true;
-    }
-
     async function setChallenge(opts) {
         const ch = opts?.challenge || {};
         const altname = ch.altname || opts?.altname || 'unknown';
@@ -391,26 +233,6 @@ module.exports.create = function create(config = {}) {
         }
         if (altname && dnsAuth) {
             presentedByAltname.set(altname, { dnsHost, dnsAuthorization: dnsAuth });
-        }
-        if (isLinodeProvider && dnsHost && dnsAuth) {
-            try {
-                const result = await linodeUpsertTxtRecord(dnsHost, dnsAuth, altname);
-                log.info(
-                    `Linode DNS TXT ${result?.reused ? 'reused' : 'created'} for ${dnsHost}` +
-                    (result?.zone ? ` (zone ${result.zone})` : '')
-                );
-            } catch (error) {
-                const errorMsg = error?.message || error;
-                if (dnsApiFallbackToManual) {
-                    log.warn(
-                        `Linode DNS API failed for ${dnsHost}: ${errorMsg}. ` +
-                        'Falling back to manual/legacy DNS flow for this challenge.'
-                    );
-                } else {
-                    log.error(`Failed to create Linode DNS TXT for ${dnsHost}: ${errorMsg}`);
-                    throw error;
-                }
-            }
         }
         const isDryRunChallenge = dnsHost.includes('_greenlock-dryrun-');
         const effectiveDelay = isDryRunChallenge
@@ -446,9 +268,7 @@ module.exports.create = function create(config = {}) {
         }
 
         log.info(
-            (isLinodeProvider
-                ? 'Automatic DNS provider mode detected.'
-                : 'Non-interactive mode (or autoContinue) detected. Set the TXT record now.') +
+            'Non-interactive mode (or autoContinue) detected. Set the TXT record now.' +
             ' Continuing automatically in ' +
             effectiveDelay +
             'ms...'
@@ -485,25 +305,6 @@ module.exports.create = function create(config = {}) {
     }
 
     async function removeChallenge(opts) {
-        const ch = opts?.challenge || {};
-        const altname = String(ch.altname || opts?.altname || '');
-        const wildcardZone = altname.startsWith('*.') ? altname.slice(2) : '';
-        const dnsHostFromAltname = wildcardZone ? `_acme-challenge.${wildcardZone}` : '';
-        const dnsHost = String(ch.dnsHost || opts?.dnsHost || dnsHostFromAltname || '');
-
-        if (isLinodeProvider && dnsHost) {
-            try {
-                const removed = await linodeRemoveTxtRecord(dnsHost);
-                if (removed) {
-                    log.info(`Linode DNS TXT removed for ${dnsHost}`);
-                }
-                return null;
-            } catch (error) {
-                log.warn(`Failed to remove Linode DNS TXT for ${dnsHost}: ${error?.message || error}`);
-                return null;
-            }
-        }
-
         const legacyRemove = toPromise(challenger.remove, challenger);
         return legacyRemove(opts);
     }

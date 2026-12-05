@@ -68,13 +68,11 @@ declare namespace Roster {
 
     interface DnsChallengeOptions {
         module?: string;
-        provider?: string;
         propagationDelay?: number;
         dryRunDelay?: number;
         dnsPollIntervalMs?: number;
         dnsPollTimeoutMs?: number;
         autoContinue?: boolean;
-        dnsApiFallbackToManual?: boolean;
         /** Provider-specific options passed to the DNS plugin. */
         [option: string]: unknown;
     }
