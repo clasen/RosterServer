@@ -6,6 +6,7 @@ var log = require('lemonlog')('greenlock-plugins');
 var spawn = require('child_process').spawn;
 var spawnSync = require('child_process').spawnSync;
 var promisify = require('util').promisify;
+var vendored = require('./lib/vendored.js');
 
 // Exported for CLIs and such to override
 P.PKG_DIR = __dirname;
@@ -27,7 +28,7 @@ P._loadChallenge = function(chConfs, typ01) {
 };
 P._loadHelper = function(modname) {
     try {
-        return Promise.resolve(require(modname));
+        return Promise.resolve(require(vendored.resolve(modname)));
     } catch (e) {
         log.error("Could not load plugin '%s'. Install: npm install --save %s", modname, modname);
         e.context = 'load_plugin';
@@ -179,7 +180,7 @@ P._normalizeChallenge = function(name, ch) {
 
 P._loadSync = function(modname) {
     try {
-        return require(modname);
+        return require(vendored.resolve(modname));
     } catch (e) {
         log.error("Could not load plugin '%s'. Install: npm install --save %s", modname, modname);
         e.context = 'load_plugin';

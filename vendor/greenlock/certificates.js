@@ -2,9 +2,9 @@
 
 var C = module.exports;
 var U = require('./utils.js');
-var CSR = require('@root/csr');
-var Enc = require('@root/encoding');
-var Keypairs = require('@root/keypairs');
+var CSR = require('../@root/csr/csr.js');
+var Enc = require('../@root/encoding/encoding.js');
+var Keypairs = require('../@root/keypairs/keypairs.js');
 
 var pending = {};
 var rawPending = {};

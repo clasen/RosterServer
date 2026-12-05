@@ -30,7 +30,7 @@ Servers.create = function(greenlock, onError) {
         }
 
         if (!defaultApp) {
-            defaultApp = require("redirect-https")();
+            defaultApp = require("../redirect-https/index.js")();
         }
         // HEADERS SENT DEBUG NOTE #1
         // As seen above, it's only possible to create the server once.

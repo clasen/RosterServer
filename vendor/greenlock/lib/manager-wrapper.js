@@ -415,7 +415,7 @@ function loadManager(gconf) {
     */
 
     try {
-        m = require(gconf.manager.module).create(gconf.manager);
+        m = require(require('./vendored.js').resolve(gconf.manager.module)).create(gconf.manager);
     } catch (e) {
         log.error('Error loading manager:', e.code, e.message);
     }
@@ -434,7 +434,7 @@ function mergeManager(greenlock, gconf) {
         if (mng) {
             return mng;
         }
-        mng = require('@greenlock/manager').create(gconf);
+        mng = require('../../@greenlock/manager/manager.js').create(gconf);
         return mng;
     }
 

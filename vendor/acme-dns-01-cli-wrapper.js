@@ -1,6 +1,6 @@
 'use strict';
 
-const legacyCli = require('acme-dns-01-cli');
+const legacyCli = require('./acme-dns-01-cli/index.js');
 const log = require('lemonlog')('acme-dns-01');
 const dns = require('node:dns').promises;
 const { execFileSync } = require('node:child_process');

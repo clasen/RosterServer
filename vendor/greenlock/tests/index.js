@@ -15,7 +15,7 @@ var greenlock = Greenlock.create({
     packageAgent: 'Greenlock_Test/v0',
     maintainerEmail: email,
     staging: true,
-    manager: require('greenlock-manager-fs').create({
+    manager: require('../../greenlock-manager-fs/manager.js').create({
         //configFile: '~/.config/greenlock/certs.json',
     })
 });

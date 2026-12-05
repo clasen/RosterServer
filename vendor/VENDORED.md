@@ -1,0 +1,89 @@
+# Vendored dependencies
+
+Roster keeps the code that creates, signs, parses and stores TLS keys and
+certificates in this directory instead of installing it from npm. A library's
+lockfile does not apply to the people who install it: every
+`npm install roster-server` resolves caret ranges again. Vendoring removes that
+path, so a compromised publish of one of these packages can't reach the process
+that holds the private keys. Upstream has not published releases of these
+packages since 2020, so nothing is lost by not following it.
+
+The only runtime dependency left in `package.json` is `lemonlog` (logging), with
+`debug` and `ms` below it.
+
+## Rules
+
+- Requires between vendored packages use relative paths. No file in `vendor/`
+  requires a vendored package by its npm name.
+- Greenlock loads its store, challenge and manager plugins by npm name, and the
+  names are also persisted in `greenlock.d/config.json` and `.greenlockrc`.
+  `greenlock/lib/vendored.js` maps those names to the copies here. Any other
+  name, such as a custom store or DNS provider plugin, is required as given.
+- Only runtime files are kept: README, CHANGELOG, tests, examples, `bin/`,
+  `dist/`, browser builds and build scripts are dropped. Each package keeps its
+  `LICENSE` and its original `package.json` as a record of where it came from.
+- Every change to upstream code is marked in the file with a
+  `Patched (roster-server)` or `Added (roster-server)` comment and listed below.
+- `test/vendored-deps.test.js` fails if any of this code is loaded from
+  `node_modules`.
+
+## Licenses
+
+Most of these packages are MPL-2.0, which applies file by file: the files here,
+modified or not, stay under MPL-2.0 and keep their notices, and the rest of
+Roster stays MIT. `@root/request`, `safe-replace` and `redirect-https` are
+MIT OR Apache-2.0, and `escape-html` is MIT.
+
+## Packages
+
+The integrity values are the npm tarball hashes of the versions the copies were
+taken from.
+
+| Package | Version | License | Integrity |
+|---|---|---|---|
+| `@root/acme` | 3.1.0 | MPL-2.0 | `sha512-GAyaW63cpSYd2KvVp5lHLbCWeEhJPKZK9nsJvZJOKsD9Uv88KEttn4FpDZEJ+2q3Jsey0DWpuQ2I4ft0JV9p2w==` |
+| `@root/csr` | 0.8.1 | MPL-2.0 | `sha512-hKl0VuE549TK6SnS2Yn9nRvKbFZXn/oAg+dZJU/tlKl/f/0yRXeuUzf8akg3JjtJq+9E592zDqeXZ7yyrg8fSQ==` |
+| `@root/keypairs` | 0.10.3 | MPL-2.0 | `sha512-hbmjVbk/G99Z1XlUzJM4VOAaR8jm4vMnfwpZL301FA24ubJ/bOjj6enCrz9gKsQvBO6RY4/R4MgUuWpXeqeZZQ==` |
+| `@root/encoding` | 1.0.1 | MPL-2.0 | `sha512-OaEub02ufoU038gy6bsNHQOjIn8nUjGiLcaRmJ40IUykneJkIW5fxDqKxQx48cszuNflYldsJLPPXCrGfHs8yQ==` |
+| `@root/asn1` | 1.0.2 | MPL-2.0 | `sha512-v9TNX5n06882Z+TSkXrY2jCvoEHlrPB2Nnto5hhi3wRZrsR8XumdgpPDk/XCI33tA8XpxmCCS2kh0ZDwd3AIlg==` |
+| `@root/pem` | 1.0.4 | MPL-2.0 | `sha512-rEUDiUsHtild8GfIjFE9wXtcVxeS+ehCJQBwbQQ3IVfORKHK93CFnRtkr69R75lZFjcmKYVc+AXDB+AeRFOULA==` |
+| `@root/x509` | 0.7.2 | MPL-2.0 | `sha512-ENq3LGYORK5NiMFHEVeNMt+fTXaC7DTS6sQXoqV+dFdfT0vmiL5cDLjaXQhaklJQq0NiwicZegzJRl1ZOTp3WQ==` |
+| `@root/mkdirp` | 1.0.0 | MPL-2.0 | `sha512-hxGAYUx5029VggfG+U9naAhQkoMSXtOeXtbql97m3Hi6/sQSRL/4khKZPyOF6w11glyCOU38WCNLu9nUcSjOfA==` |
+| `@greenlock/manager` | 3.1.0 | MPL-2.0 | `sha512-PBy5CMK+j4oD7sj7hF5qE+xKEOSiiuL2hHd5X5ttEbtnTSDKjNeqbrR5k2ZddwVNdjOVeBIeuqlm81IFZ+Ftew==` |
+| `greenlock-manager-fs` | 3.1.1 | MPL-2.0 | `sha512-np6qdnPIOZx40PAcSQcqK1eMPWjTKxsxcgRd/OVg0ai49WC1Ds74CTrwmB84pq2n53ikbnDBQFmKEQ4AC0DK8w==` |
+| `greenlock-store-fs` | 3.2.2 | MPL-2.0 | `sha512-92ejLB4DyV4qv/2b6VLGF2nKfYQeIfg3o+e/1cIoYLjlIaUFdbBXkzLTRozFlHsQPZt2ALi5qYrpC9IwH7GK8A==` |
+| `safe-replace` | 1.1.0 | MIT OR Apache-2.0 | `sha512-9/V2E0CDsKs9DWOOwJH7jYpSl9S3N05uyevNjvsnDauBqRowBPOyot1fIvV5N2IuZAbYyvrTXrYFVG0RZInfFw==` |
+| `acme-http-01-standalone` | 3.0.5 | MPL-2.0 | `sha512-W4GfK+39GZ+u0mvxRVUcVFCG6gposfzEnSBF20T/NUwWAKG59wQT1dUbS1NixRIAsRuhpGc4Jx659cErFQH0Pg==` |
+| `acme-dns-01-cli` | 3.0.7 | MPL-2.0 | `sha512-Aa4bUpq6ftX1VODiShOetOY5U0tsXY5EV7+fQwme3Q8Y9rjYBArBXHgFCAVKtK1AF+Ev8pIuF6Z42hzMFa73/w==` |
+| `cert-info` | 1.5.1 | MPL-2.0 | `sha512-eoQC/yAgW3gKTKxjzyClvi+UzuY97YCjcl+lSqbsGIy7HeGaWxCPOQFivhUYm27hgsBMhsJJFya3kGvK6PMIcQ==` |
+| `redirect-https` | 1.3.1 | MIT OR Apache-2.0 | `sha512-Stex2nI+tMpZXKvy++32TiBXEy+GdpAfp3EUnl5BqCiJ5f5i6XvUSFrs7TR7IoRSlthM7ZtD89uYGTtJBXlFYg==` |
+| `escape-html` | 1.0.3 | MIT | `sha512-NiSupZ4OeuGwr68lGIeym/ksIZMJodUGOSCZ/FSnTxcrekbvqrgdUxlJOMpijaKZVjAJrWrGs/6Jy8OMuyj9ow==` |
+
+These were vendored earlier and carry changes of their own, recorded in their
+git history (`git log -- vendor/greenlock`):
+
+| Directory | From | Notes |
+|---|---|---|
+| `greenlock/` | `@root/greenlock` 4.0.5 | Retries ACME directory init, logs through lemonlog, issues on Bun. |
+| `greenlock-express/` | `greenlock-express` 4.0.4 | Shim for Roster's servers; per-host TLS on Bun. |
+| `request/` | `@root/request` 1.9.2 | Doesn't assign `ClientRequest#headers`, which throws on Bun. Also used by `@root/acme`. |
+
+## Patches
+
+- **All packages**: requires of other vendored packages rewritten to relative
+  paths. `@root/acme` uses `request/request.js` instead of `@root/request`.
+- **`@root/keypairs`** `lib/node/generate-privkey.js`: RSA key generation uses
+  only `crypto.generateKeyPairSync`. Upstream fell back to `ursa` and
+  `node-forge`, which would have resolved from the host application's
+  `node_modules`; those fallback files are removed.
+- **`safe-replace`** `index.js`: uses native promises. Upstream preferred
+  `bluebird` whenever the host application had it installed.
+- **`greenlock-store-fs`** `promise.js`: uses native promises and no longer
+  assigns `util.promisify` onto the global `Promise` or falls back to `bluebird`.
+- **`greenlock`** `lib/vendored.js` (added), `plugins.js`,
+  `lib/manager-wrapper.js`: plugin names resolve to the vendored copies.
+
+## Updating
+
+There is no script to re-vendor from npm, and none is wanted: changes to this
+code are made here, reviewed as diffs, and recorded in the list above.

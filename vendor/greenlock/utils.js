@@ -6,9 +6,9 @@ var promisify = require('util').promisify;
 //var resolveSoa = promisify(require('dns').resolveSoa);
 var resolveMx = promisify(require('dns').resolveMx);
 var punycode = require('punycode');
-var Keypairs = require('@root/keypairs');
+var Keypairs = require('../@root/keypairs/keypairs.js');
 // TODO move to @root
-var certParser = require('cert-info');
+var certParser = require('../cert-info/index.js');
 
 U._parseDuration = function(str) {
     if ('number' === typeof str) {

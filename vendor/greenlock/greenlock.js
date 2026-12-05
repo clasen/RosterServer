@@ -3,7 +3,7 @@
 var pkg = require('./package.json');
 var log = require('lemonlog')('greenlock');
 
-var ACME = require('@root/acme');
+var ACME = require('../@root/acme/acme.js');
 var Greenlock = module.exports;
 var promisify = require('util').promisify;
 // Patched @root/request 1.9.2: upstream assigns ClientRequest#headers, which throws on Bun.

@@ -49,16 +49,6 @@
         "bun": ">=1.4.3"
     },
     "dependencies": {
-        "@greenlock/manager": "^3.1.0",
-        "@root/acme": "^3.1.0",
-        "@root/csr": "^0.8.1",
-        "@root/encoding": "^1.0.1",
-        "@root/keypairs": "^0.10.0",
-        "acme-dns-01-cli": "^3.0.7",
-        "acme-http-01-standalone": "^3.0.5",
-        "cert-info": "^1.5.1",
-        "greenlock-store-fs": "^3.2.2",
-        "lemonlog": "^1.2.0",
-        "redirect-https": "^1.3.1"
+        "lemonlog": "^1.2.0"
     }
 }

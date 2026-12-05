@@ -1,7 +1,7 @@
 'use strict';
 
 var log = require('lemonlog')('greenlock-certonly');
-var mkdirp = require('@root/mkdirp');
+var mkdirp = require('../../@root/mkdirp/mkdirp.js');
 var cli = require('./cli.js');
 
 cli.parse({
