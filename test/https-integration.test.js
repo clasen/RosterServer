@@ -148,3 +148,57 @@ it('resolves a missing SNI certificate through the shared issuer', { timeout: 10
     await request(server, 'example.com', 'other.test');
     assert.equal(issuance.mock.callCount(), 1);
 });
+
+// Post-quantum (PQ) key exchange: the hybrid X25519MLKEM768 group (ML-KEM-768, FIPS 203) protects recorded
+// traffic against later decryption by a quantum computer. RosterServer leaves the groups to the runtime,
+// so this fails if a Node or Bun upgrade stops offering it.
+const PQ_GROUP = 'X25519MLKEM768';
+
+function runtimeOffersGroup(group) {
+    try {
+        require('node:tls').createSecureContext({ ecdhCurve: group });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function handshake(server, options) {
+    return new Promise((resolve, reject) => {
+        const socket = require('node:tls').connect({
+            host: '127.0.0.1', port: server.address().port, servername: 'example.com',
+            rejectUnauthorized: false, ...options
+        }, () => {
+            resolve(socket.getProtocol());
+            socket.end();
+        });
+        socket.on('error', reject);
+    });
+}
+
+it('negotiates the post-quantum hybrid X25519MLKEM768 key exchange over TLS 1.3',
+    { skip: !runtimeOffersGroup(PQ_GROUP) && `this runtime's TLS client cannot offer ${PQ_GROUP}` }, async t => {
+        const roster = await createRoster(t);
+        certificate(roster, 'example.com', 7);
+        const server = await listen(t, await roster.createServingHttpsServer({ servername: 'example.com' }));
+        // The client offers only the hybrid group, so the handshake succeeds only if the server accepts it.
+        assert.equal(await handshake(server, { ecdhCurve: PQ_GROUP }), 'TLSv1.3');
+    });
+
+it('refuses TLS 1.2, which has no post-quantum key exchange, when tlsMinVersion is TLSv1.3', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'roster-https-'));
+    const roster = new Roster({
+        local: false, autoCertificates: false, tlsMinVersion: 'TLSv1.3',
+        wwwPath: path.join(root, 'www'), greenlockStorePath: root
+    });
+    t.after(async () => {
+        await roster.close();
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+    roster.register('example.com', () => (req, res) => res.end('apex'));
+    await roster.init();
+    certificate(roster, 'example.com', 8);
+    const server = await listen(t, await roster.createServingHttpsServer({ servername: 'example.com' }));
+    await assert.rejects(handshake(server, { maxVersion: 'TLSv1.2' }));
+    assert.equal(await handshake(server, {}), 'TLSv1.3');
+});

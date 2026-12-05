@@ -1,6 +1,6 @@
 # 👾 RosterServer
 
-Host multiple domains behind one Node.js entry point, with HTTPS certificates managed through Greenlock, Express and Socket.IO integration, static file serving, and local HTTP development. Each site receives a virtual server for request and upgrade listeners. By default every site directory runs in its own process, so a busy, blocked, or crashed site does not take the others down; see [site isolation](#site-isolation).
+Host multiple domains behind one Node.js entry point, with HTTPS certificates managed through Greenlock, Express and Socket.IO integration, static file serving, local HTTP development, and [post-quantum TLS](#post-quantum-tls-ml-kem) key exchange (hybrid ML-KEM). Each site receives a virtual server for request and upgrade listeners. By default every site directory runs in its own process, so a busy, blocked, or crashed site does not take the others down; see [site isolation](#site-isolation).
 
 ## Installation
 
@@ -314,6 +314,34 @@ New certificates use an `EC-P256` key by default, which makes each full TLS hand
 
 Roster's file-based SNI resolvers cache TLS contexts and detect changed certificate files through metadata, including updates from another process. Concurrent requests for the same certificate name share loads and checks. Standalone startup reuses the initialized certificate runtime and Roster's cancellable renewal loop. Loading an existing certificate does not itself force renewal.
 
+## Post-quantum TLS (ML-KEM)
+
+RosterServer's HTTPS is post-quantum (PQ) ready for key exchange: with a current runtime, TLS 1.3 connections negotiate the hybrid `X25519MLKEM768` group, which combines X25519 with ML-KEM-768 (FIPS 203, formerly Kyber). This protects traffic that is recorded today against decryption by a future quantum computer ("harvest now, decrypt later"). Current Chrome, Edge, Firefox and Safari offer this group by default.
+
+Roster does not set the key exchange groups itself; it uses the runtime's defaults, so no option is needed. To keep it working:
+
+- **Runtime.** Use Bun 1.4.3 or later, or a Node.js release that bundles OpenSSL 3.5 or later (check with `node -p process.versions.openssl`). Older runtimes fall back to classical X25519 silently.
+- **TLS 1.3 only.** TLS 1.2 has no PQ key exchange. When every client supports TLS 1.3, set `tlsMinVersion: 'TLSv1.3'` so no connection is negotiated without the option of ML-KEM. Clients that support TLS 1.3 but not ML-KEM still connect with X25519.
+- **Custom groups.** Do not pass `ecdhCurve` in `tlsOptions` unless you need to. If you do, keep the hybrid group first, for example `ecdhCurve: 'X25519MLKEM768:X25519:P-256'`; a list without it turns PQ off.
+
+```javascript
+const roster = new Roster({
+    email: 'admin@example.com',
+    tlsMinVersion: 'TLSv1.3' // optional: refuse TLS 1.2, which cannot use ML-KEM
+});
+```
+
+Check a live host with OpenSSL 3.5 or later; the output names the group when the server accepts it, and the handshake fails when it does not:
+
+```bash
+openssl s_client -connect example.com:443 -servername example.com -groups X25519MLKEM768 </dev/null 2>&1 | grep -i group
+# Negotiated TLS1.3 group: X25519MLKEM768
+```
+
+The test suite checks that Roster's HTTPS servers accept a client that offers only `X25519MLKEM768`, on both Node and Bun.
+
+Certificates are a separate matter: they still use classical signatures (`EC-P256` by default, or RSA). Post-quantum signatures (ML-DSA) are not yet issued by public certificate authorities nor accepted by browsers. A signature broken in the future does not expose traffic recorded today, so key exchange is the part that matters now.
+
 ## Configuration reference
 
 Pass operational settings through the constructor, using the consuming application's configuration source. Prefer absolute `wwwPath` and `greenlockStorePath`. `basePath` supplies their defaults; it does not rebase explicitly supplied relative paths.
@@ -335,7 +363,7 @@ Pass operational settings through the constructor, using the consuming applicati
 | `closeTimeoutMs` | `30000` | Positive finite total shutdown deadline. |
 | `handleSignals` | `false` | Close this instance on `SIGINT`/`SIGTERM`; does not force process exit. |
 | `isolation` | `true` (`false` with `cluster`) | One process per site directory under `start()`; `false` or `{ restartDelayMs, backlog, helloTimeoutMs }` (defaults `1000`, `511`, `10000`). See [site isolation](#site-isolation). |
-| `tlsMinVersion`, `tlsMaxVersion` | `TLSv1.2`, `TLSv1.3` | Protocol limits for created HTTPS servers. |
+| `tlsMinVersion`, `tlsMaxVersion` | `TLSv1.2`, `TLSv1.3` | Protocol limits for created HTTPS servers. `TLSv1.3` as minimum leaves no connection without [post-quantum key exchange](#post-quantum-tls-ml-kem) available. |
 | `keepAliveTimeoutMs` | Node.js default (`5000`) | Idle time before a site server closes a keep-alive connection, in isolated and main-process sites. Set it above the interval at which clients repeat requests so they reuse the connection instead of paying a new TLS handshake. |
 | `serverKeyType` | `EC-P256` | Key for newly issued certificates: `EC-P256`, `EC-P384`, `RSA-2048`, `RSA-3072`, or `RSA-4096`. See [certificates](#certificates-and-dns). |
 | `skipLocalCheck` | `true` | Skips Greenlock dry-run/local challenge checks. |
