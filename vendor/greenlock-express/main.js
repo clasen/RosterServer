@@ -3,7 +3,7 @@
 // this is the stuff that should run in the main foreground process,
 // whether it's single or master
 
-var log = require("lemonlog")("greenlock-main");
+var log = require("../../lib/log.js")("acme");
 var major = parseInt(process.versions.node.split(".")[0], 10);
 var minor = parseInt(process.versions.node.split(".")[1], 10) || 0;
 var _hasSetSecureContext = false;

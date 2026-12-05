@@ -1,7 +1,7 @@
 'use strict';
 
 var Flags = module.exports;
-var log = require('lemonlog')('greenlock-flags');
+var log = require('../../../../lib/log.js')('acme');
 
 var pkgRoot = process.cwd();
 //var Init = require('../../lib/init.js');

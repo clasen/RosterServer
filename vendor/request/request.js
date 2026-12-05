@@ -7,6 +7,7 @@ var os = require('os');
 //@ts-ignore
 var pkg = require('./package.json');
 var fs = require('fs'); // only for streams
+var log = require('../../lib/log.js')('acme');
 
 /**
  * @typedef {import('./').Request} Request
@@ -46,7 +47,7 @@ var _keys = Object.keys(_defaults).concat([
 
 function debug() {
     if (module.exports.debug) {
-        console.log.apply(console, arguments);
+        log.debug.apply(log, arguments);
     }
 }
 
@@ -115,14 +116,14 @@ function setupPipe(resp, opts) {
     // or an existing write stream
     if ('function' === typeof opts.stream.pipe) {
         if (opts.debug) {
-            console.debug('[@root/request] stream piped');
+            log.debug('[@root/request] stream piped');
         }
         resp.pipe(opts.stream);
     }
     resp.once('error', function (e) {
         if (opts.debug) {
-            console.debug("[@root/request] stream 'error'");
-            console.error(e.stack);
+            log.debug("[@root/request] stream 'error'");
+            log.debug(e.stack);
         }
         resp.destroy();
         if ('function' === opts.stream.destroy) {
@@ -132,7 +133,7 @@ function setupPipe(resp, opts) {
     });
     resp.once('end', function () {
         if (opts.debug) {
-            console.debug("[@root/request] stream 'end'");
+            log.debug("[@root/request] stream 'end'");
         }
         if ('function' === opts.stream.destroy) {
             opts.stream.end();
@@ -142,7 +143,7 @@ function setupPipe(resp, opts) {
     });
     resp.once('close', function () {
         if (opts.debug) {
-            console.debug("[@root/request] stream 'close'");
+            log.debug("[@root/request] stream 'close'");
         }
         resolve();
     });
@@ -195,8 +196,8 @@ function handleResponse(resp, opts, cb) {
             debug(resp.toJSON());
         }
         if (opts.debug) {
-            console.debug('[@root/request] Response Body:');
-            console.debug(resp.body);
+            log.debug('[@root/request] Response Body:');
+            log.debug(resp.body);
         }
         cb(null, resp, resp.body);
     });
@@ -221,7 +222,7 @@ function setDefaults(defs) {
         // allow specifying a file
         if ('string' === typeof opts.stream) {
             if (opts.debug) {
-                console.debug('[@root/request] creating file write stream');
+                log.debug('[@root/request] creating file write stream');
             }
             try {
                 opts.stream = fs.createWriteStream(opts.stream);
@@ -268,8 +269,8 @@ function setDefaults(defs) {
             });
             resp.request.toJSON = toJSONifier(['uri', 'method', 'headers']);
             if (opts.debug) {
-                console.debug('[@root/request] Response Headers:');
-                console.debug(resp.toJSON());
+                log.debug('[@root/request] Response Headers:');
+                log.debug(resp.toJSON());
             }
 
             if (
@@ -416,8 +417,8 @@ function setDefaults(defs) {
                 finalOpts.auth = opts.auth;
             }
             if (false === opts.sendImmediately) {
-                console.warn(
-                    '[Warn] setting `sendImmediately: false` is not yet supported. Please open an issue if this is an important feature that you need.'
+                log.warn(
+                    'Setting `sendImmediately: false` is not yet supported. Please open an issue if this is an important feature that you need.'
                 );
             }
             // [request-compat]
@@ -431,13 +432,7 @@ function setDefaults(defs) {
                 MyFormData = opts.FormData || require('form-data');
                 // potential options https://github.com/felixge/node-combined-stream/blob/master/lib/combined_stream.js#L7-L15
             } catch (e) {
-                console.error(
-                    'urequest does not include extra dependencies by default'
-                );
-                console.error(
-                    "if you need to use 'form-data' you may install it, like so:"
-                );
-                console.error('  npm install --save form-data');
+                log.error("formData needs the 'form-data' package, which is not installed");
                 cb(e);
                 return;
             }
@@ -505,12 +500,12 @@ function setDefaults(defs) {
         }
 
         if (opts.debug) {
-            console.debug('');
-            console.debug('[@root/request] Request Options:');
-            console.debug(finalOpts);
+            log.debug('');
+            log.debug('[@root/request] Request Options:');
+            log.debug(finalOpts);
             if (_body) {
-                console.debug('[@root/request] Request Body:');
-                console.debug(
+                log.debug('[@root/request] Request Body:');
+                log.debug(
                     opts.body || opts.form || opts.formData || opts.json
                 );
             }

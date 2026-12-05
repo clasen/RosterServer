@@ -12,7 +12,7 @@ const { createHttpsServer, acceptTlsConnection, isBunRuntime } = require('./lib/
 const { locateSiteEntry, missingSiteEntryMessage, resolveSiteApp, isSocketSite } = require('./lib/resolve-site-app.js');
 const { IsolatedSite } = require('./lib/isolated-site.js');
 const { parseClientHello } = require('./lib/client-hello.js');
-const log = require('lemonlog')('roster');
+const log = require('./lib/log.js')('roster');
 const SHUTDOWN_SIGNALS = ['SIGINT', 'SIGTERM'];
 // Hybrid X25519 + ML-KEM-768 (FIPS 203) key exchange, first, then classical groups for older clients.
 const POST_QUANTUM_GROUP = 'X25519MLKEM768';
@@ -76,7 +76,8 @@ function isolatedPluginSource(plugin) {
 }
 
 function requestError(error, res) {
-    log.error('Request handler failed:', error?.message || error);
+    log.error(`Request handler failed: ${error?.message || error}`);
+    if (error?.stack) log.debug(error.stack);
     if (res.destroyed || res.writableEnded) return;
     if (res.headersSent) {
         res.destroy(error);
@@ -430,7 +431,7 @@ class Roster {
 
         const port = options.port === undefined ? 443 : options.port;
         if (port === 80 && !this.local) {
-            throw new Error('⚠️  Port 80 is reserved for ACME challenge. Please use a different port.');
+            throw new Error('Port 80 is reserved for ACME challenges; use a different port');
         }
         this.defaultPort = port;
         // Use a local wrapper around acme-dns-01-cli so we can provide propagationDelay,
@@ -470,7 +471,7 @@ class Roster {
     async loadSites() {
         // Check if wwwPath exists
         if (!fs.existsSync(this.wwwPath)) {
-            log.warn(`⚠️  WWW path does not exist: ${this.wwwPath}`);
+            log.warn(`WWW path does not exist: ${this.wwwPath}`);
             return;
         }
 
@@ -489,12 +490,13 @@ class Roster {
                     ? this._locateSite(domainPath)
                     : await resolveSiteApp(domainPath, { filename: this.filename });
             } catch (err) {
-                log.warn(`⚠️  Error loading site in ${domainPath}:`, err);
+                log.error(`Site in ${domainPath} failed to load: ${err?.message || err}`);
+                if (err?.stack) log.debug(err.stack);
                 continue;
             }
 
             if (!resolved) {
-                log.warn(`⚠️  ${missingSiteEntryMessage(domainPath)}`);
+                log.warn(missingSiteEntryMessage(domainPath));
                 continue;
             }
 
@@ -504,21 +506,21 @@ class Roster {
 
             if (domain.startsWith('*.')) {
                 if (this.disableWildcard) {
-                    log.warn(`⚠️  Wildcard site skipped (disableWildcard enabled): ${domain}`);
+                    log.info(`Skipped wildcard site because disableWildcard is set: ${domain}`);
                     continue;
                 }
                 this.domains.push(domain);
                 this.sites[siteKeyForDomain(domain)] = siteApp;
                 const root = wildcardRoot(domain);
                 if (root) this.wildcardZones.add(root);
-                log.info(`(✔) Loaded wildcard site: https://${domain}${type === 'static' ? ' (static)' : ''}`);
+                log.info(`Loaded wildcard site ${this.local ? 'http' : 'https'}://${domain}${type === 'static' ? ' (static)' : ''}`);
             } else {
                 const domainEntries = [domain, `www.${domain}`];
                 this.domains.push(...domainEntries);
                 domainEntries.forEach(d => {
                     this.sites[siteKeyForDomain(d)] = siteApp;
                 });
-                log.info(`(✔) Loaded site: https://${domain}${type === 'static' ? ' (static)' : ''}`);
+                log.info(`Loaded site ${this.local ? 'http' : 'https'}://${domain}${type === 'static' ? ' (static)' : ''}`);
             }
         }
     }
@@ -542,13 +544,14 @@ class Roster {
             this._assertOpen();
             if (this._isolate) {
                 if (!this._isLoadedInProcess(sitePath)) continue;
-                log.warn(`⚠️  ${sitePath} is already loaded by the main process; serving it there so it never runs twice`);
+                log.warn(`Serving ${sitePath} in the main process: it is already loaded there, and isolating it would run it twice`);
             }
             let resolved = null;
             try {
                 resolved = await resolveSiteApp(sitePath, { filename: this.filename });
             } catch (err) {
-                log.warn(`⚠️  Error loading site in ${sitePath}:`, err);
+                log.error(`Site in ${sitePath} failed to load: ${err?.message || err}`);
+                if (err?.stack) log.debug(err.stack);
             }
             this._assertOpen();
             for (const [key, source] of Object.entries(this.sites)) {
@@ -681,16 +684,16 @@ class Roster {
             const currentConfigContentFormatted = JSON.stringify(currentConfig, null, 2);
 
             if (newConfigContent === currentConfigContentFormatted) {
-                log.info('ℹ️  Configuration has not changed. config.json will not be overwritten.');
+                log.debug(`Certificate config unchanged: ${configPath}`);
                 return;
             }
-            log.info('🔄  Configuration has changed. config.json will be updated.');
-        } else {
-            log.info('🆕  config.json does not exist. A new one will be created.');
+            fs.writeFileSync(configPath, newConfigContent);
+            log.info(`Updated certificate config: ${configPath}`);
+            return;
         }
 
         fs.writeFileSync(configPath, JSON.stringify(newConfig, null, 2));
-        log.info(`📁  config.json generated at ${configPath}`);
+        log.info(`Created certificate config: ${configPath}`);
     }
 
     /**
@@ -777,7 +780,7 @@ class Roster {
 
         if (domain.startsWith('*.')) {
             if (this.disableWildcard) {
-                log.warn(`⚠️  Wildcard registration ignored (disableWildcard enabled): ${domain}`);
+                log.info(`Skipped wildcard registration because disableWildcard is set: ${domain}`);
                 return this;
             }
             const domainKey = port === this.defaultPort ? domain : `${domain}:${port}`;
@@ -785,7 +788,7 @@ class Roster {
             this.sites[domainKey] = requestHandler;
             const root = wildcardRoot(domain);
             if (root) this.wildcardZones.add(root);
-            log.info(`(✔) Registered wildcard site: ${domain}${port !== this.defaultPort ? ':' + port : ''}`);
+            log.info(`Registered wildcard site ${domain}${port !== this.defaultPort ? ':' + port : ''}`);
             return this;
         }
 
@@ -800,7 +803,7 @@ class Roster {
             this.sites[domainKey] = requestHandler;
         });
 
-        log.info(`(✔) Registered site: ${domain}${port !== this.defaultPort ? ':' + port : ''}`);
+        log.info(`Registered site ${domain}${port !== this.defaultPort ? ':' + port : ''}`);
         return this;
     }
 
@@ -842,7 +845,7 @@ class Roster {
             const domain = parts[0];
             const port = parseInt(parts[1]);
             if (port === 80 && !this.local) {
-                throw new Error('⚠️  Port 80 is reserved for ACME challenge. Please use a different port.');
+                throw new Error('Port 80 is reserved for ACME challenges; use a different port');
             }
             return { domain, port };
         }
@@ -994,7 +997,7 @@ class Roster {
         }
         const shared = Object.keys(this.sites).filter(key => !key.startsWith('www.') && typeof this.sites[key] === 'function');
         if (shared.length > 0) {
-            log.warn(`⚠️  Not isolated, served by the main process: ${shared.join(', ')}`);
+            log.info(`Not isolated, served by the main process: ${shared.join(', ')}`);
         }
         if (keysBySitePath.size === 0) return;
 
@@ -1261,7 +1264,8 @@ class Roster {
                 if (typeof details === 'string') {
                     msg = details;
                 } else if (details instanceof Error) {
-                    msg = details.stack || details.message;
+                    msg = details.message;
+                    if (details.stack) log.debug(details.stack);
                 } else if (details && typeof details === 'object' && typeof details.message === 'string') {
                     msg = details.message;
                 } else {
@@ -1308,7 +1312,7 @@ class Roster {
         this._certificateRenewTimer = setInterval(() => {
             subjects.forEach((subject) => {
                 this._checkCertificate(subject).catch((error) => {
-                    log.warn(`⚠️  Certificate renew check failed for ${subject}: ${error?.message || error}`);
+                    log.warn(`Certificate renewal check failed for ${subject}: ${error?.message || error}`);
                 });
             });
         }, this.certificateRenewIntervalMs);
@@ -1372,7 +1376,7 @@ class Roster {
             this._signalHandler = () => {
                 if (this._closing) return;
                 this.close().catch(error => {
-                    log.error('Signal shutdown failed:', error.message);
+                    log.error(`Shutdown on signal failed: ${error.message}`);
                     process.exitCode = 1;
                 });
             };
@@ -1458,7 +1462,7 @@ class Roster {
             this._pendingListens.add(cancel);
             server.once('error', failed);
             server.once('listening', listening);
-            server.on('error', error => log.error(`Server error on port ${port}:`, error.message));
+            server.on('error', error => log.error(`Server error on port ${port}: ${error.message}`));
             try { server.listen(port, hostname); } catch (error) { done(error); }
         });
     }
@@ -1710,7 +1714,7 @@ class Roster {
                 });
 
                 await this._listen(httpServer, port, this.hostname);
-                log.info(`🌐 ${this._describeLocalSite(domain, Number(sitePort), port, 'http')}`);
+                log.info(`Local site ${this._describeLocalSite(domain, Number(sitePort), port, 'http')}`);
             }
         }
 
@@ -1725,7 +1729,11 @@ class Roster {
         }
         await this._startIsolatedSites();
 
-        log.info(`(✔) Started ${Object.keys(this.domainPorts).length} sites in local mode`);
+        // An isolated site process serves one site; the main process reports the total.
+        if (!this._site) {
+            const count = Object.keys(this.domainPorts).length;
+            log.info(`Started ${count} ${count === 1 ? 'site' : 'sites'} in local mode`);
+        }
         return Promise.resolve();
     }
 
@@ -1761,7 +1769,7 @@ class Roster {
         const greenlock = Greenlock.init({
             ...greenlockOptions,
             greenlock: greenlockRuntime,
-            onServerError: error => log.error('Server error:', error.message)
+            onServerError: error => log.error(`Server error: ${error.message}`)
         });
 
         if (this.cluster && require('cluster').isPrimary) {
@@ -1796,8 +1804,9 @@ class Roster {
                         }
                     }, dispatcher);
                     httpsServer.on('tlsClientError', (error) => {
+                        // Failed client handshakes: scanners, old clients, dropped connections.
                         if (!error.message.includes('http request')) {
-                            log.error(`TLS error on port ${portNum}:`, error.message);
+                            log.debug(`TLS client error on port ${portNum}: ${error.message}`);
                         }
                     });
                 }

@@ -1,6 +1,6 @@
 "use strict";
 
-var log = require("lemonlog")("greenlock-compat");
+var log = require("../../../lib/log.js")("acme");
 
 function requireBluebird() {
     try {

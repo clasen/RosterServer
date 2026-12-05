@@ -6,7 +6,7 @@ var Master = module.exports;
 
 var cluster = require("cluster");
 var os = require("os");
-var log = require("lemonlog")("greenlock-master");
+var log = require("../../lib/log.js")("acme");
 var msgPrefix = "greenlock:";
 
 Master.create = function(opts) {

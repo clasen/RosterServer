@@ -1,7 +1,7 @@
 'use strict';
 
 var pkg = require('./package.json');
-var log = require('lemonlog')('greenlock');
+var log = require('../../lib/log.js')('acme');
 
 var ACME = require('../@root/acme/acme.js');
 var Greenlock = module.exports;
@@ -535,7 +535,7 @@ function mergeDefaults(MCONF, gconf) {
             MCONF.store = {
                 module: 'greenlock-store-fs'
             };
-            log.info('Default store:', MCONF.store.module);
+            log.debug('Default store:', MCONF.store.module);
         }
     }
 
@@ -560,7 +560,7 @@ function mergeDefaults(MCONF, gconf) {
     }
     if (!challenges['http-01'] && !challenges['dns-01']) {
         challenges['http-01'] = { module: 'acme-http-01-standalone' };
-        log.info('Default http-01 challenge:', challenges['http-01'].module);
+        log.debug('Default http-01 challenge:', challenges['http-01'].module);
     }
     if (challenges['http-01']) {
         if ('string' !== typeof challenges['http-01'].module) {
@@ -584,11 +584,11 @@ function mergeDefaults(MCONF, gconf) {
 
     if (!MCONF.renewOffset) {
         MCONF.renewOffset = gconf.renewOffset || '-45d';
-        log.info('Default renewOffset:', MCONF.renewOffset);
+        log.debug('Default renewOffset:', MCONF.renewOffset);
     }
     if (!MCONF.renewStagger) {
         MCONF.renewStagger = gconf.renewStagger || '3d';
-        log.info('Default renewStagger:', MCONF.renewStagger);
+        log.debug('Default renewStagger:', MCONF.renewStagger);
     }
 
     var vers = process.versions.node.split('.');
@@ -598,18 +598,18 @@ function mergeDefaults(MCONF, gconf) {
     }
     if (!MCONF.accountKeyType) {
         MCONF.accountKeyType = gconf.accountKeyType || defaultKeyType;
-        log.info('Default accountKeyType:', MCONF.accountKeyType);
+        log.debug('Default accountKeyType:', MCONF.accountKeyType);
     }
     if (!MCONF.serverKeyType) {
         MCONF.serverKeyType = gconf.serverKeyType || 'RSA-2048';
-        log.info('Default serverKeyType:', MCONF.serverKeyType);
+        log.debug('Default serverKeyType:', MCONF.serverKeyType);
     }
 
     if (!MCONF.subscriberEmail && false !== MCONF.subscriberEmail) {
         MCONF.subscriberEmail =
             gconf.subscriberEmail || gconf.maintainerEmail || undefined;
         MCONF.agreeToTerms = gconf.agreeToTerms || undefined;
-        log.info(
+        log.debug(
             'Defaults: subscriberEmail=%s, agreeToTerms=%s',
             MCONF.subscriberEmail,
             MCONF.agreeToTerms || gconf.agreeToTerms || '(show notice on use)'
@@ -625,7 +625,7 @@ function _notify(ev, args) {
     }
 
     if (!_notify._notice) {
-        log.info('Set greenlockOptions.notify to override the default logger');
+        log.debug('Set greenlockOptions.notify to override the default logger');
         _notify._notice = true;
     }
     switch (ev) {

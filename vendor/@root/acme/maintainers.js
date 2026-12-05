@@ -2,6 +2,7 @@
 
 var M = module.exports;
 var native = require('./lib/native.js');
+var log = require('../../../lib/log.js')('acme');
 
 // Keep track of active maintainers so that we know who to inform if
 // something breaks or has a serious bug or flaw.
@@ -66,10 +67,7 @@ M._init = function (me, tz, locale) {
 			})
 			.catch(function (err) {
 				if (me.debug) {
-					console.error(
-						'error adding maintainer to support notices:'
-					);
-					console.error(err);
+					log.debug('Adding maintainer to support notices failed:', (err && err.message) || err);
 				}
 			})
 			.then(function (/*resp*/) {

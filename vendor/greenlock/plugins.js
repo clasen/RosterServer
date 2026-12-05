@@ -1,7 +1,7 @@
 'use strict';
 
 var P = module.exports;
-var log = require('lemonlog')('greenlock-plugins');
+var log = require('../../lib/log.js')('acme');
 
 var spawn = require('child_process').spawn;
 var spawnSync = require('child_process').spawnSync;

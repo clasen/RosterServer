@@ -18,6 +18,7 @@ var E = require('./errors.js');
 var M = require('./maintainers.js');
 
 var native = require('./lib/native.js');
+var log = require('../../../lib/log.js')('acme');
 
 ACME.create = function create(me) {
 	if (!me) {
@@ -35,11 +36,11 @@ ACME.create = function create(me) {
 	}
 
 	if (!/\w\/v?\d/.test(me.packageAgent) && false !== me.packageAgent) {
-		console.error(
-			"\nyou should supply `packageAgent` as an rfc7231-style User-Agent such as Foo/v1.1\n\n\t// your package agent should be this:\n\tvar pkg = require('./package.json');\n\tvar agent = pkg.name + '/' + pkg.version\n"
+		// Patched (roster-server): throw like the checks around it instead of
+		// printing and exiting the host process.
+		throw new Error(
+			'you should supply `packageAgent` as an rfc7231-style User-Agent such as Foo/v1.1'
 		);
-		process.exit(1);
-		return;
 	}
 
 	if (!me.dns01) {
@@ -253,7 +254,7 @@ ACME._normalizePresenters = function (me, options, presenters) {
 		}
 		if (!ch.get) {
 			if ('dns-01' === k) {
-				console.warn('dns-01 challenge plugin should have get()');
+				log.debug('dns-01 challenge plugin should have get()');
 			} else {
 				throw new Error(
 					'http-01 and tls-alpn-01 challenge plugins must have get()'
@@ -263,7 +264,7 @@ ACME._normalizePresenters = function (me, options, presenters) {
 
 		if ('dns-01' === k) {
 			if (!ch.zones) {
-				console.warn('dns-01 challenge plugin should have zones()');
+				log.debug('dns-01 challenge plugin should have zones()');
 			}
 		}
 
@@ -272,7 +273,7 @@ ACME._normalizePresenters = function (me, options, presenters) {
 				return;
 			}
 			warned = true;
-			console.warn(
+			log.debug(
 				"'" +
 					k +
 					"' may have incorrect function signatures, or contains deprecated use of callbacks"
@@ -787,7 +788,7 @@ ACME._postChallenge = function (me, options, kid, auth) {
 
 		if ('valid' === resp.body.status) {
 			if (me.debug) {
-				console.debug('poll: valid');
+				log.debug('Challenge poll: valid');
 			}
 
 			return resp.body;
@@ -1039,9 +1040,7 @@ ACME._pollOrderStatus = function (me, options, kid, order, verifieds) {
 			}
 
 			if (me.debug) {
-				console.debug(
-					'Error: bad status:\n' + JSON.stringify(resp.body, null, 2)
-				);
+				log.debug('Finalize order: unexpected status', JSON.stringify(resp.body));
 			}
 
 			if ('pending' === resp.body.status) {
@@ -1368,8 +1367,7 @@ ACME._notify = function (me, options, ev, params) {
 	try {
 		(options.notify || me.notify)(ev, params);
 	} catch (e) {
-		console.error('`acme.notify(ev, params)` Error:');
-		console.error(e);
+		log.error("notify handler failed on '" + ev + "':", (e && e.message) || e);
 	}
 };
 

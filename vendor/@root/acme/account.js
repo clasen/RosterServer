@@ -4,6 +4,7 @@ var A = module.exports;
 var U = require('./utils.js');
 
 var Keypairs = require('../keypairs/keypairs.js');
+var log = require('../../../lib/log.js')('acme');
 var Enc = require('../encoding/bytes');
 var agreers = {};
 
@@ -143,21 +144,15 @@ A._registerAccount = function (me, options) {
 						return true;
 					}
 					agreers[options.subscriberEmail] = true;
-					console.info();
-					console.info(
-						'By using this software you (' +
+					log.info(
+						'Agreeing for ' +
 							options.subscriberEmail +
-							') are agreeing to the following:'
+							' to the ACME Subscriber Agreement (' +
+							terms.acmeSubscriberTermsUrl +
+							') and the ACME.js Terms of Use (' +
+							terms.acmeJsTermsUrl +
+							')'
 					);
-					console.info(
-						'ACME Subscriber Agreement:',
-						terms.acmeSubscriberTermsUrl
-					);
-					console.info(
-						'Greenlock/ACME.js Terms of Use:',
-						terms.acmeJsTermsUrl
-					);
-					console.info();
 					return true;
 				};
 			} else if (true === agreeToTerms) {

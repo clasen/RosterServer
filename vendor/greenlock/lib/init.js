@@ -1,7 +1,7 @@
 'use strict';
 
 var Init = module.exports;
-var log = require('lemonlog')('greenlock-init');
+var log = require('../../../lib/log.js')('acme');
 
 var fs = require('fs');
 var path = require('path');

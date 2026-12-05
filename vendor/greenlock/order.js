@@ -1,4 +1,4 @@
-var log = require('lemonlog')('greenlock-order');
+var log = require('../../lib/log.js')('acme');
 var accountKeypair = await Keypairs.generate({ kty: accKty });
 if (config.debug) {
     log.info('Account key created', accountKeypair);

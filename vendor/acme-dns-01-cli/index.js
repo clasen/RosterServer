@@ -1,4 +1,5 @@
 'use strict';
+var log = require('../../lib/log.js')('acme');
 /*global Promise*/
 
 var Challenge = module.exports;
@@ -43,7 +44,7 @@ Challenge.create = function (config) {
 Challenge._setDns = function (args, cb) {
   // if you need per-run / per-domain options set them in approveDomains() and they'll be on 'args' here.
   if (!args.challenge) {
-    console.error("You must be using Greenlock v2.7+ to use greenlock-challenge-dns v3+");
+    log.error("acme-dns-01-cli needs Greenlock v2.7 or later");
     process.exit();
   }
   var ch = args.challenge;
@@ -72,12 +73,7 @@ Challenge._setDns = function (args, cb) {
 // might as well tell the user that whatever they were setting up has been checked
 Challenge._removeDns = function (args) {
   var ch = args.challenge;
-  console.info("");
-  console.info("[ACME dns-01 '" + ch.altname + "' COMPLETE]: " + ch.status);
-  console.info("Challenge complete. You may now remove the DNS-01 challenge record:");
-  console.info("");
-  console.info("\tTXT\t" + ch.altname + "\t" + ch.dnsAuthorization);
-  console.info("");
+  log.info("DNS-01 challenge for " + ch.altname + " " + ch.status + "; the TXT record " + ch.dnsHost + " can be removed");
 
   return null;
 };

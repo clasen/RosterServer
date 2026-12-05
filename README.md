@@ -167,7 +167,7 @@ These sites stay in the main process:
 - A site whose entry module the main process already loaded with `require()`. Isolating it would create a second instance. This check cannot see ESM modules imported by the application; do not import an isolated site's module from the server script.
 - Connections without SNI, or for a host no isolated site serves.
 
-Roster logs the sites that are not isolated at startup.
+Roster lists the sites that are not isolated at startup, at the `info` [log level](#logging).
 
 A crashed isolated process is restarted after `isolation.restartDelayMs`, and the other sites keep serving. While it is down, its connections are refused. If its startup fails, `start()` rejects, as it does for an in-process factory error. Once more than `isolation.backlog` connections are waiting for a site process, new connections to that site are dropped. A client that sends no ClientHello within `isolation.helloTimeoutMs` is disconnected.
 
@@ -360,6 +360,18 @@ openssl s_client -connect example.com:443 -servername example.com -groups X25519
 The test suite checks, on both Node and Bun, that Roster's HTTPS servers accept a client that offers only `X25519MLKEM768`, and covers each `postQuantum` mode and warning.
 
 Certificates are a separate matter: they still use classical signatures (`EC-P256` by default, or RSA). Post-quantum signatures (ML-DSA) are not yet issued by public certificate authorities nor accepted by browsers. A signature broken in the future does not expose traffic recorded today, so key exchange is the part that matters now.
+
+## Logging
+
+Roster writes warnings and errors by default: a site that fails to load, an isolated site that crashes, a failed certificate renewal, a server that cannot listen. Startup and routine events, such as loaded sites, listening ports and issued certificates, are at `info`; details that help with debugging, such as stack traces and failed TLS handshakes from clients, are at `debug`.
+
+Set the level with `ROSTER_LOG_LEVEL`: `debug`, `info`, `warn` (default), `error`, or `none`.
+
+```bash
+ROSTER_LOG_LEVEL=info node server.mjs
+```
+
+Messages come from two loggers: `roster` for Roster itself, and `acme` for certificate issuance and renewal. Both are [lemonlog](https://github.com/clasen/LemonLog) loggers on top of the `debug` module, so `DEBUG` still turns on lower levels for one of them, for example `DEBUG=acme:*` for every ACME detail. `ROSTER_LOG_LEVEL=none` silences both, `DEBUG` included. Errors go to stderr and the other levels to stdout; when the output is not a terminal, each line starts with an ISO timestamp. Isolated site processes inherit the environment, so they log the same way.
 
 ## Configuration reference
 

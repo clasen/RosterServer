@@ -2,6 +2,7 @@
 
 var os = require("os");
 var path = require("path");
+var log = require('../../lib/log.js')('acme');
 
 // How Storage Works in Greenlock: High-Level Call Stack
 //
@@ -72,7 +73,7 @@ module.exports.create = function(config) {
     store.certificates.options = store.options;
 
     if (!config.basePath && !config.configDir) {
-        console.info("Greenlock Store FS Path:", store.options.configDir);
+        log.debug("Certificate store path:", store.options.configDir);
     }
 
     return store;

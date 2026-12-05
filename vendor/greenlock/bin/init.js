@@ -1,6 +1,6 @@
 'use strict';
 
-var log = require('lemonlog')('greenlock-init');
+var log = require('../../../lib/log.js')('acme');
 var P = require('../plugins.js');
 var args = process.argv.slice(3);
 var cli = require('./lib/cli.js');

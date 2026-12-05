@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-var log = require('lemonlog')('greenlock-cli');
+var log = require('../../../lib/log.js')('acme');
 var args = process.argv.slice(2);
 var arg0 = args[0];
 

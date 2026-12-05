@@ -1,6 +1,6 @@
 "use strict";
 
-var log = require("lemonlog")("greenlock-demo");
+var log = require("../../lib/log.js")("acme");
 
 require("./")
     .init(initialize)

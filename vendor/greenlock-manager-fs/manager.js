@@ -12,6 +12,7 @@ var chmodFile = promisify(fs.chmod);
 var homedir = require('os').homedir();
 var path = require('path');
 var mkdirp = promisify(require('../@root/mkdirp/mkdirp.js'));
+var log = require('../../lib/log.js')('acme');
 
 // NOTE
 // this is over-complicated to account for people
@@ -33,7 +34,7 @@ Manage.create = function(CONF) {
 	}
 	if (!CONF.configFile) {
 		CONF.configFile = '~/.config/greenlock/manager.json';
-		console.info('Greenlock Manager Config File: ' + CONF.configFile);
+		log.debug('Greenlock config file:', CONF.configFile);
 	}
 	CONF.configFile = CONF.configFile.replace('~/', homedir + '/');
 
@@ -387,8 +388,7 @@ doctor.site = function(sconfs, subject) {
 	}
 
 	if ('string' !== typeof site.subject) {
-		console.warn('warning: deleted malformed site from config file:');
-		console.warn(JSON.stringify(site));
+		log.warn('Removed a malformed site from the Greenlock config file:', JSON.stringify(site));
 		delete sconfs[subject];
 		site.subject = 'greenlock-error.example.com';
 	}

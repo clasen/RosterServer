@@ -1,7 +1,7 @@
 'use strict';
 
 var A = module.exports;
-var log = require('lemonlog')('greenlock-accounts');
+var log = require('../../lib/log.js')('acme');
 var U = require('./utils.js');
 var E = require('./errors.js');
 

@@ -7,7 +7,7 @@ var HttpMiddleware = require("./http-middleware.js");
 var HttpsMiddleware = require("./https-middleware.js");
 var sni = require("./sni.js");
 var cluster = require("cluster");
-var log = require("lemonlog")("greenlock-servers");
+var log = require("../../lib/log.js")("acme");
 
 Servers.create = function(greenlock, onError) {
     var servers = {};

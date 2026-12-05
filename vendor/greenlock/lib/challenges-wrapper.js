@@ -1,7 +1,7 @@
 'use strict';
 
 var Greenlock = require('../');
-var log = require('lemonlog')('greenlock-challenges');
+var log = require('../../../lib/log.js')('acme');
 
 module.exports.wrap = function(greenlock) {
     greenlock.challenges = {};

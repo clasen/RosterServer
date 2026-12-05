@@ -2,7 +2,7 @@
 
 var sni = module.exports;
 var tls = require("tls");
-var log = require("lemonlog")("greenlock-sni");
+var log = require("../../lib/log.js")("acme");
 var servernameRe = /^[a-z0-9\.\-]+$/i;
 
 // a nice, round, irrational number - about every 6¼ hours

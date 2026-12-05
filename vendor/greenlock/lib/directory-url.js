@@ -1,5 +1,5 @@
 var DIR = module.exports;
-var log = require('lemonlog')('greenlock-dir');
+var log = require('../../../lib/log.js')('acme');
 
 DIR._getDirectoryUrl = function(dirUrl, domain) {
     var liveUrl = 'https://acme-v02.api.letsencrypt.org/directory';

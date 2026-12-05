@@ -1,7 +1,7 @@
 'use strict';
 
 require('dotenv').config();
-var log = require('lemonlog')('greenlock-test');
+var log = require('../../../lib/log.js')('acme');
 
 var Greenlock = require('../');
 

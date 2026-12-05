@@ -3,7 +3,7 @@
 var HttpMiddleware = module.exports;
 var servernameRe = /^[a-z0-9\.\-]+$/i;
 var challengePrefix = "/.well-known/acme-challenge/";
-var log = require("lemonlog")("greenlock-http");
+var log = require("../../lib/log.js")("acme");
 
 HttpMiddleware.create = function(gl, defaultApp) {
     if (defaultApp && "function" !== typeof defaultApp) {

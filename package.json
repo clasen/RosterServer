@@ -49,6 +49,6 @@
         "bun": ">=1.4.3"
     },
     "dependencies": {
-        "lemonlog": "^1.2.0"
+        "lemonlog": "^1.2.2"
     }
 }

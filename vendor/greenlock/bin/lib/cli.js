@@ -1,7 +1,7 @@
 'use strict';
 
 var CLI = module.exports;
-var log = require('lemonlog')('greenlock-cli-lib');
+var log = require('../../../../lib/log.js')('acme');
 
 var defaultConf;
 var defaultOpts;

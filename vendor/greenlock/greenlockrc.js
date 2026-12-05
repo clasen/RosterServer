@@ -1,6 +1,6 @@
 'use strict';
 
-var log = require('lemonlog')('greenlock-rc-file');
+var log = require('../../lib/log.js')('acme');
 var fs = require('fs');
 var path = require('path');
 

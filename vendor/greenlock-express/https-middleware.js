@@ -2,7 +2,7 @@
 
 var SanitizeHost = module.exports;
 var HttpMiddleware = require("./http-middleware.js");
-var log = require("lemonlog")("greenlock-https");
+var log = require("../../lib/log.js")("acme");
 
 SanitizeHost.create = function(gl, app) {
     return function(req, res, next) {

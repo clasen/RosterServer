@@ -100,7 +100,14 @@ git history (`git log -- vendor/greenlock`):
 - **`greenlock`** `utils.js`: certificate subject, altnames and validity come
   from `crypto.X509Certificate` instead of `cert-info`, which also handles
   certificates valid past 2049 (GeneralizedTime).
-- **`@root/acme`** `acme.js`: uses its own `lib/node/sha2.js`.
+- **`@root/acme`** `acme.js`: uses its own `lib/node/sha2.js`. A missing
+  `packageAgent` throws instead of printing and calling `process.exit(1)`.
+- **Logging, all packages**: every logger comes from Roster's `lib/log.js` as
+  `acme`, and the `console.*` calls that ran in production (ACME client,
+  store, manager, request, DNS-01 cleanup notice) go through it. Plugin-author
+  hints such as "dns-01 challenge plugin should have zones()" are at `debug`.
+  The interactive prompts of `acme-dns-01-cli`'s `set` and `get`, which Roster's
+  wrapper replaces, still write to the terminal.
 - **`safe-replace`** `index.js`: uses native promises. Upstream preferred
   `bluebird` whenever the host application had it installed.
 - **`greenlock-store-fs`** `promise.js`: uses native promises and no longer
