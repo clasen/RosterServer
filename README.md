@@ -346,6 +346,8 @@ To keep it working:
 - **TLS 1.3 only.** TLS 1.2 has no PQ key exchange. When every client supports TLS 1.3, set `tlsMinVersion: 'TLSv1.3'`. Clients that support TLS 1.3 but not ML-KEM still connect with X25519.
 - **Socket sites** terminate TLS themselves; pass `ecdhCurve: Roster.postQuantumEcdhCurve` to the TLS server they create.
 
+**Performance.** The hybrid exchange costs only during the TLS handshake; once connected, encryption is the same. Measured on Node.js 22 (OpenSSL 3.5) and Bun 1.4.4 with an `EC-P256` certificate, a full handshake took roughly 50–150 µs more server CPU than X25519 alone, and each direction carries about 1.1 KB more, which still fits in the first flight, so there is no extra round trip. Clients that send key shares for both groups, as current browsers do, never trigger a HelloRetryRequest with Roster's list. Keep-alive pays the cost once per connection rather than per request; see `keepAliveTimeoutMs`. Current Node.js and Bun already negotiate ML-KEM with their default groups, so `postQuantum: false` does not save this cost there.
+
 Check a live host with OpenSSL 3.5 or later; the output names the group when the server accepts it, and the handshake fails when it does not:
 
 ```bash
