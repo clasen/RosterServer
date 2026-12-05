@@ -316,20 +316,35 @@ Roster's file-based SNI resolvers cache TLS contexts and detect changed certific
 
 ## Post-quantum TLS (ML-KEM)
 
-RosterServer's HTTPS is post-quantum (PQ) ready for key exchange: with a current runtime, TLS 1.3 connections negotiate the hybrid `X25519MLKEM768` group, which combines X25519 with ML-KEM-768 (FIPS 203, formerly Kyber). This protects traffic that is recorded today against decryption by a future quantum computer ("harvest now, decrypt later"). Current Chrome, Edge, Firefox and Safari offer this group by default.
+RosterServer's HTTPS is post-quantum (PQ) ready for key exchange: TLS 1.3 connections negotiate the hybrid `X25519MLKEM768` group, which combines X25519 with ML-KEM-768 (FIPS 203, formerly Kyber). This protects traffic that is recorded today against decryption by a future quantum computer ("harvest now, decrypt later"). Current Chrome, Edge, Firefox and Safari offer this group by default.
 
-Roster does not set the key exchange groups itself; it uses the runtime's defaults, so no option is needed. To keep it working:
+It is on by default and needs no configuration. The `postQuantum` option controls it:
 
-- **Runtime.** Use Bun 1.4.3 or later, or a Node.js release that bundles OpenSSL 3.5 or later (check with `node -p process.versions.openssl`). Older runtimes fall back to classical X25519 silently.
-- **TLS 1.3 only.** TLS 1.2 has no PQ key exchange. When every client supports TLS 1.3, set `tlsMinVersion: 'TLSv1.3'` so no connection is negotiated without the option of ML-KEM. Clients that support TLS 1.3 but not ML-KEM still connect with X25519.
-- **Custom groups.** Do not pass `ecdhCurve` in `tlsOptions` unless you need to. If you do, keep the hybrid group first, for example `ecdhCurve: 'X25519MLKEM768:X25519:P-256'`; a list without it turns PQ off.
+| Value | Behavior |
+| --- | --- |
+| `'prefer'` (default; `true` is the same) | Every HTTPS server Roster creates, including isolated sites, sets `ecdhCurve` to `X25519MLKEM768:X25519:P-256:P-384`: the hybrid group first, then classical groups for clients without ML-KEM. If the runtime cannot negotiate ML-KEM, Roster serves with classical key exchange and emits a warning. |
+| `'require'` | Same, but the constructor throws when the runtime cannot negotiate ML-KEM, so a deployment never serves without it by accident. Local mode, which has no TLS, is exempt. |
+| `false` | Leaves the key exchange groups to the runtime's defaults. Roster warns if the runtime supports ML-KEM, since it could be on. |
 
 ```javascript
 const roster = new Roster({
     email: 'admin@example.com',
-    tlsMinVersion: 'TLSv1.3' // optional: refuse TLS 1.2, which cannot use ML-KEM
+    postQuantum: 'require',   // fail at startup instead of serving without ML-KEM
+    tlsMinVersion: 'TLSv1.3'  // optional: refuse TLS 1.2, which cannot use ML-KEM
 });
 ```
+
+Roster emits its post-quantum warnings with `process.emitWarning` (code `ROSTER_POST_QUANTUM`), so they print to stderr by default, unlike Roster's debug log. It warns, at most once per instance:
+
+- with `postQuantum: false` on a runtime that supports ML-KEM;
+- with `'prefer'` on a runtime that cannot negotiate it;
+- when `tlsOptions.ecdhCurve` passed to `createManagedHttpsServer()` or `createServingHttpsServer()` leaves out `X25519MLKEM768`. A custom `ecdhCurve` always wins; keep the hybrid group first, as in `Roster.postQuantumEcdhCurve`.
+
+To keep it working:
+
+- **Runtime.** ML-KEM needs Bun (1.4.4 is verified) or a Node.js build with OpenSSL 3.5 or later (check with `node -p process.versions.openssl`). Node.js packaged by Linux distributions often links the system's older OpenSSL, so the Node.js version alone does not guarantee it. `Roster.supportsPostQuantum()` reports whether the running runtime can negotiate it.
+- **TLS 1.3 only.** TLS 1.2 has no PQ key exchange. When every client supports TLS 1.3, set `tlsMinVersion: 'TLSv1.3'`. Clients that support TLS 1.3 but not ML-KEM still connect with X25519.
+- **Socket sites** terminate TLS themselves; pass `ecdhCurve: Roster.postQuantumEcdhCurve` to the TLS server they create.
 
 Check a live host with OpenSSL 3.5 or later; the output names the group when the server accepts it, and the handshake fails when it does not:
 
@@ -338,7 +353,7 @@ openssl s_client -connect example.com:443 -servername example.com -groups X25519
 # Negotiated TLS1.3 group: X25519MLKEM768
 ```
 
-The test suite checks that Roster's HTTPS servers accept a client that offers only `X25519MLKEM768`, on both Node and Bun.
+The test suite checks, on both Node and Bun, that Roster's HTTPS servers accept a client that offers only `X25519MLKEM768`, and covers each `postQuantum` mode and warning.
 
 Certificates are a separate matter: they still use classical signatures (`EC-P256` by default, or RSA). Post-quantum signatures (ML-DSA) are not yet issued by public certificate authorities nor accepted by browsers. A signature broken in the future does not expose traffic recorded today, so key exchange is the part that matters now.
 
@@ -364,6 +379,7 @@ Pass operational settings through the constructor, using the consuming applicati
 | `handleSignals` | `false` | Close this instance on `SIGINT`/`SIGTERM`; does not force process exit. |
 | `isolation` | `true` (`false` with `cluster`) | One process per site directory under `start()`; `false` or `{ restartDelayMs, backlog, helloTimeoutMs }` (defaults `1000`, `511`, `10000`). See [site isolation](#site-isolation). |
 | `tlsMinVersion`, `tlsMaxVersion` | `TLSv1.2`, `TLSv1.3` | Protocol limits for created HTTPS servers. `TLSv1.3` as minimum leaves no connection without [post-quantum key exchange](#post-quantum-tls-ml-kem) available. |
+| `postQuantum` | `'prefer'` | Hybrid `X25519MLKEM768` key exchange: `'prefer'`/`true`, `'require'`, or `false`. See [post-quantum TLS](#post-quantum-tls-ml-kem). |
 | `keepAliveTimeoutMs` | Node.js default (`5000`) | Idle time before a site server closes a keep-alive connection, in isolated and main-process sites. Set it above the interval at which clients repeat requests so they reuse the connection instead of paying a new TLS handshake. |
 | `serverKeyType` | `EC-P256` | Key for newly issued certificates: `EC-P256`, `EC-P384`, `RSA-2048`, `RSA-3072`, or `RSA-4096`. See [certificates](#certificates-and-dns). |
 | `skipLocalCheck` | `true` | Skips Greenlock dry-run/local challenge checks. |
@@ -392,6 +408,8 @@ Pass operational settings through the constructor, using the consuming applicati
 | `virtualServer.onClose(fn)` | Register a cleanup hook; returns the virtual server. See [shutdown](#startup-and-shutdown). |
 | `Roster.createHttpsServer(options, handler?)` | `https.createServer()` with per-host `SNICallback`, `setSecureContext()`, and adopted sockets on both Node and Bun. Roster creates its HTTPS servers with it. |
 | `Roster.acceptTlsConnection(server, socket)` | Hand a raw client socket, with any bytes already read put back, to a server from `createHttpsServer()` to terminate TLS. |
+| `Roster.supportsPostQuantum()` | Whether the running runtime can negotiate the hybrid `X25519MLKEM768` key exchange. |
+| `Roster.postQuantumEcdhCurve` | The `ecdhCurve` list Roster sets with `postQuantum` on, hybrid group first; use it for TLS servers you create yourself. |
 | `Roster.pluginSource` | Symbol for a request plugin's `{ module, export, options }` descriptor. See [site isolation](#site-isolation). |
 
 ## Request plugins

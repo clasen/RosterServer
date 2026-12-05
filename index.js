@@ -14,6 +14,39 @@ const { IsolatedSite } = require('./lib/isolated-site.js');
 const { parseClientHello } = require('./lib/client-hello.js');
 const log = require('lemonlog')('roster');
 const SHUTDOWN_SIGNALS = ['SIGINT', 'SIGTERM'];
+// Hybrid X25519 + ML-KEM-768 (FIPS 203) key exchange, first, then classical groups for older clients.
+const POST_QUANTUM_GROUP = 'X25519MLKEM768';
+const POST_QUANTUM_ECDH_CURVE = `${POST_QUANTUM_GROUP}:X25519:P-256:P-384`;
+const POST_QUANTUM_MODES = ['prefer', 'require', false];
+let postQuantumSupport;
+
+function supportsPostQuantum() {
+    if (postQuantumSupport === undefined) {
+        try {
+            tls.createSecureContext({ ecdhCurve: POST_QUANTUM_GROUP });
+            postQuantumSupport = true;
+        } catch {
+            postQuantumSupport = false;
+        }
+    }
+    return postQuantumSupport;
+}
+
+function postQuantumUpgradeHint() {
+    return process.versions.bun
+        ? 'Upgrade Bun (1.4.4 is known to support it)'
+        : 'Use a Node.js build with OpenSSL 3.5 or later';
+}
+
+function describeTlsRuntime() {
+    return process.versions.bun
+        ? `Bun ${process.versions.bun}`
+        : `Node.js ${process.version} with OpenSSL ${process.versions.openssl}`;
+}
+
+function offersPostQuantum(ecdhCurve) {
+    return String(ecdhCurve).split(':').some(group => group.trim().toLowerCase() === POST_QUANTUM_GROUP.toLowerCase());
+}
 
 // Like Node's own listen(): all interfaces over IPv6 (dual stack) when the host has IPv6, otherwise IPv4.
 function defaultHostname() {
@@ -367,6 +400,15 @@ class Roster {
         this.maxLocalPort = options.maxLocalPort || 9999;
         this.tlsMinVersion = options.tlsMinVersion ?? 'TLSv1.2';
         this.tlsMaxVersion = options.tlsMaxVersion ?? 'TLSv1.3';
+        this.postQuantum = options.postQuantum === true ? 'prefer' : (options.postQuantum ?? 'prefer');
+        if (!POST_QUANTUM_MODES.includes(this.postQuantum)) {
+            throw new TypeError("postQuantum must be 'prefer', 'require', true or false");
+        }
+        if (this.postQuantum === 'require' && !this.local && !Roster.supportsPostQuantum()) {
+            throw new Error(`postQuantum: 'require' needs ${POST_QUANTUM_GROUP} key exchange, which ${describeTlsRuntime()} cannot negotiate. ` +
+                `${postQuantumUpgradeHint()}.`);
+        }
+        this._postQuantumWarned = false;
         this.keepAliveTimeoutMs = options.keepAliveTimeoutMs;
         if (this.keepAliveTimeoutMs !== undefined && (!Number.isFinite(this.keepAliveTimeoutMs) || this.keepAliveTimeoutMs <= 0)) {
             throw new TypeError('keepAliveTimeoutMs must be a positive finite number');
@@ -964,6 +1006,7 @@ class Roster {
             greenlockStorePath: this.greenlockStorePath,
             tlsMinVersion: this.tlsMinVersion,
             tlsMaxVersion: this.tlsMaxVersion,
+            postQuantum: this.postQuantum,
             keepAliveTimeoutMs: this.keepAliveTimeoutMs,
             closeTimeoutMs: this.closeTimeoutMs
         };
@@ -1565,6 +1608,31 @@ class Roster {
         return this;
     }
 
+    // TLS options shared by every HTTPS server Roster creates; the server's groups, not the SNI context's, apply.
+    _tlsServerOptions() {
+        const options = { minVersion: this.tlsMinVersion, maxVersion: this.tlsMaxVersion };
+        if (this.postQuantum && Roster.supportsPostQuantum()) options.ecdhCurve = POST_QUANTUM_ECDH_CURVE;
+        return options;
+    }
+
+    // Warns when post-quantum key exchange is off but could be on. A process warning, unlike the debug log, prints by default.
+    _warnPostQuantum(tlsOptions = {}) {
+        const warn = message => process.emitWarning(message, { type: 'RosterWarning', code: 'ROSTER_POST_QUANTUM' });
+        if (this.postQuantum && tlsOptions.ecdhCurve !== undefined && !offersPostQuantum(tlsOptions.ecdhCurve)) {
+            warn(`tlsOptions.ecdhCurve '${tlsOptions.ecdhCurve}' leaves out ${POST_QUANTUM_GROUP}, so this server has no post-quantum key exchange. ` +
+                `Put ${POST_QUANTUM_GROUP} first, as in '${POST_QUANTUM_ECDH_CURVE}', or remove ecdhCurve.`);
+        }
+        if (this._postQuantumWarned) return;
+        this._postQuantumWarned = true;
+        if (this.postQuantum === false && Roster.supportsPostQuantum()) {
+            warn(`postQuantum is false, but ${describeTlsRuntime()} supports ${POST_QUANTUM_GROUP} key exchange. ` +
+                'Remove postQuantum: false to protect HTTPS traffic against later decryption by a quantum computer.');
+        } else if (this.postQuantum === 'prefer' && !Roster.supportsPostQuantum()) {
+            warn(`${describeTlsRuntime()} cannot negotiate ${POST_QUANTUM_GROUP}, so HTTPS uses classical key exchange only. ` +
+                `${postQuantumUpgradeHint()}, or set postQuantum: false to silence this warning.`);
+        }
+    }
+
     async createManagedHttpsServer(options = {}) {
         if (this.local) throw new Error('createManagedHttpsServer() is not available in local mode');
         if (!this._initialized) throw new Error('Call init() before createManagedHttpsServer()');
@@ -1581,13 +1649,13 @@ class Roster {
             throw new Error('servername is required');
         }
 
+        this._warnPostQuantum(tlsOptions);
         const pems = ensureCertificate
             ? await this.ensureCertificate(normalizedServername)
             : this.loadCertificate(normalizedServername);
 
         const server = this._configureSiteServer(createHttpsServer({
-            minVersion: this.tlsMinVersion,
-            maxVersion: this.tlsMaxVersion,
+            ...this._tlsServerOptions(),
             ...tlsOptions,
             key: pems.key,
             cert: pems.cert,
@@ -1705,6 +1773,7 @@ class Roster {
 
             await this._listen(httpServer, 80, this.hostname);
             log.info('HTTP server listening on port 80');
+            this._warnPostQuantum();
             await this._startIsolatedSites();
 
             const ports = new Set([...Object.keys(this._sitesByPort), ...Object.keys(this._isolatedRoutes)]);
@@ -1713,7 +1782,7 @@ class Roster {
                 const portData = this._sitesByPort[port] || { virtualServers: {}, appHandlers: {} };
                 const dispatcher = this._createDispatcher(portData);
                 const upgradeHandler = this._createUpgradeHandler(portData);
-                const tlsOpts = { minVersion: this.tlsMinVersion, maxVersion: this.tlsMaxVersion };
+                const tlsOpts = this._tlsServerOptions();
 
                 let httpsServer;
                 if (portNum === this.defaultPort) {
@@ -1743,6 +1812,8 @@ class Roster {
 
 module.exports = Roster;
 module.exports.isBunRuntime = isBunRuntime;
+module.exports.supportsPostQuantum = supportsPostQuantum;
+module.exports.postQuantumEcdhCurve = POST_QUANTUM_ECDH_CURVE;
 module.exports.createHttpsServer = createHttpsServer;
 module.exports.acceptTlsConnection = acceptTlsConnection;
 module.exports.pluginSource = PLUGIN_SOURCE;

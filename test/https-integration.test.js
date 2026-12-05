@@ -9,11 +9,11 @@ const https = require('node:https');
 const { execFileSync } = require('node:child_process');
 const Roster = require('../index.js');
 
-async function createRoster(t) {
+async function createRoster(t, options = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'roster-https-'));
     const roster = new Roster({
         local: false, autoCertificates: false,
-        wwwPath: path.join(root, 'www'), greenlockStorePath: root
+        wwwPath: path.join(root, 'www'), greenlockStorePath: root, ...options
     });
     t.after(async () => {
         await roster.close();
@@ -186,19 +186,81 @@ it('negotiates the post-quantum hybrid X25519MLKEM768 key exchange over TLS 1.3'
     });
 
 it('refuses TLS 1.2, which has no post-quantum key exchange, when tlsMinVersion is TLSv1.3', async t => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'roster-https-'));
-    const roster = new Roster({
-        local: false, autoCertificates: false, tlsMinVersion: 'TLSv1.3',
-        wwwPath: path.join(root, 'www'), greenlockStorePath: root
-    });
-    t.after(async () => {
-        await roster.close();
-        fs.rmSync(root, { recursive: true, force: true });
-    });
-    roster.register('example.com', () => (req, res) => res.end('apex'));
-    await roster.init();
+    const roster = await createRoster(t, { tlsMinVersion: 'TLSv1.3' });
     certificate(roster, 'example.com', 8);
     const server = await listen(t, await roster.createServingHttpsServer({ servername: 'example.com' }));
     await assert.rejects(handshake(server, { maxVersion: 'TLSv1.2' }));
     assert.equal(await handshake(server, {}), 'TLSv1.3');
 });
+
+function captureWarnings(t) {
+    const warnings = [];
+    t.mock.method(process, 'emitWarning', (message, options) => { warnings.push({ message, code: options?.code }); });
+    return warnings;
+}
+
+async function servePostQuantum(t, options, tlsOptions) {
+    const roster = await createRoster(t, options);
+    certificate(roster, 'example.com', 9);
+    return listen(t, await roster.createServingHttpsServer({ servername: 'example.com', tlsOptions }));
+}
+
+it('accepts postQuantum prefer, require, true and false, and rejects anything else', () => {
+    for (const [value, expected] of [[undefined, 'prefer'], [true, 'prefer'], ['prefer', 'prefer'], [false, false]]) {
+        assert.equal(new Roster({ postQuantum: value }).postQuantum, expected);
+    }
+    assert.throws(() => new Roster({ postQuantum: 'always' }), TypeError);
+});
+
+it('requires post-quantum support only for HTTPS when postQuantum is require', t => {
+    const support = t.mock.method(Roster, 'supportsPostQuantum', () => false);
+    assert.throws(() => new Roster({ postQuantum: 'require' }), /postQuantum: 'require' needs X25519MLKEM768/);
+    assert.equal(new Roster({ postQuantum: 'require', local: true }).postQuantum, 'require');
+    support.mock.mockImplementation(() => true);
+    assert.equal(new Roster({ postQuantum: 'require' }).postQuantum, 'require');
+});
+
+it('sets the hybrid group first on HTTPS servers by default, without a warning',
+    { skip: !runtimeOffersGroup(PQ_GROUP) && `this runtime's TLS client cannot offer ${PQ_GROUP}` }, async t => {
+        const warnings = captureWarnings(t);
+        const server = await servePostQuantum(t, {});
+        assert.equal(await handshake(server, { ecdhCurve: PQ_GROUP }), 'TLSv1.3');
+        assert.deepEqual(warnings, []);
+        assert.match(Roster.postQuantumEcdhCurve, /^X25519MLKEM768:/);
+        // Set explicitly, so a runtime whose defaults drop the group still offers it.
+        assert.equal(new Roster()._tlsServerOptions().ecdhCurve, Roster.postQuantumEcdhCurve);
+    });
+
+it('warns that post-quantum could be on when postQuantum is false on a capable runtime', async t => {
+    t.mock.method(Roster, 'supportsPostQuantum', () => true);
+    const warnings = captureWarnings(t);
+    const roster = await createRoster(t, { postQuantum: false });
+    assert.equal(roster._tlsServerOptions().ecdhCurve, undefined);
+    certificate(roster, 'example.com', 10);
+    for (let i = 0; i < 2; i++) await listen(t, await roster.createServingHttpsServer({ servername: 'example.com' }));
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].code, 'ROSTER_POST_QUANTUM');
+    assert.match(warnings[0].message, /postQuantum is false, but .* supports X25519MLKEM768/);
+});
+
+it('keeps serving with classical key exchange and warns when the runtime lacks ML-KEM', async t => {
+    t.mock.method(Roster, 'supportsPostQuantum', () => false);
+    const warnings = captureWarnings(t);
+    const server = await servePostQuantum(t, {});
+    assert.equal(await handshake(server, {}), 'TLSv1.3');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0].message, /cannot negotiate X25519MLKEM768/);
+});
+
+it('honors a custom ecdhCurve but warns when it leaves out the hybrid group',
+    { skip: !runtimeOffersGroup(PQ_GROUP) && `this runtime's TLS client cannot offer ${PQ_GROUP}` }, async t => {
+        const warnings = captureWarnings(t);
+        const server = await servePostQuantum(t, {}, { ecdhCurve: 'P-256' });
+        await assert.rejects(handshake(server, { ecdhCurve: PQ_GROUP }));
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0].message, /leaves out X25519MLKEM768/);
+        warnings.length = 0;
+        const custom = await servePostQuantum(t, {}, { ecdhCurve: 'X25519MLKEM768:P-256' });
+        assert.equal(await handshake(custom, { ecdhCurve: PQ_GROUP }), 'TLSv1.3');
+        assert.deepEqual(warnings, []);
+    });

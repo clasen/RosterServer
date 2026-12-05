@@ -46,6 +46,10 @@ declare class Roster {
     /** Key of a request plugin's descriptor that lets isolated site processes recreate it. */
     static readonly pluginSource: unique symbol;
     static readonly isBunRuntime: boolean;
+    /** Whether this runtime can negotiate the hybrid X25519MLKEM768 key exchange. */
+    static supportsPostQuantum(): boolean;
+    /** ecdhCurve list Roster sets with postQuantum on: X25519MLKEM768 first, then classical groups. */
+    static readonly postQuantumEcdhCurve: string;
     static wildcardRoot(pattern: string): string | null;
     static hostMatchesWildcard(host: string, pattern: string): boolean;
     static wildcardSubjectForHost(host: string): string | null;
@@ -95,6 +99,11 @@ declare namespace Roster {
         isolation?: boolean | IsolationOptions;
         tlsMinVersion?: SecureContextOptions['minVersion'];
         tlsMaxVersion?: SecureContextOptions['maxVersion'];
+        /**
+         * Hybrid X25519MLKEM768 key exchange. 'prefer' (default, same as true) enables it when the runtime supports it
+         * and warns otherwise; 'require' throws if unsupported; false leaves the runtime's groups untouched.
+         */
+        postQuantum?: 'prefer' | 'require' | boolean;
         keepAliveTimeoutMs?: number;
         serverKeyType?: ServerKeyType;
         skipLocalCheck?: boolean;
