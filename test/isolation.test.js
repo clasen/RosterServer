@@ -139,6 +139,16 @@ it('routes each SNI host to its own process with the client address and headers 
     assert.equal(redirect.headers.location, 'https://a.example.com/path');
 });
 
+it('gives isolated sites the log level of the main process', { timeout: 20000 }, async t => {
+    const logging = require('../lib/log.js');
+    t.after(() => logging.setLevel('warn'));
+    const { port } = await startProduction(t, {
+        'level.example.com': `const logging = require(${JSON.stringify(require.resolve('../lib/log.js'))});
+            module.exports = () => (req, res) => res.end(logging.getLevel());`
+    }, { certificates: ['level.example.com'], options: { logLevel: 'error' } });
+    assert.equal((await get(port, 'level.example.com')).body, 'error');
+});
+
 it('keeps serving in the same worker when a connection arrives without a socket', { timeout: 20000 }, async t => {
     const { roster, port } = await startProduction(t, {
         'disconnected.example.com': `${REPORT_SITE}

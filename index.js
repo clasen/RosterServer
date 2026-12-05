@@ -12,7 +12,8 @@ const { createHttpsServer, acceptTlsConnection, isBunRuntime } = require('./lib/
 const { locateSiteEntry, missingSiteEntryMessage, resolveSiteApp, isSocketSite } = require('./lib/resolve-site-app.js');
 const { IsolatedSite } = require('./lib/isolated-site.js');
 const { parseClientHello } = require('./lib/client-hello.js');
-const log = require('./lib/log.js')('roster');
+const logging = require('./lib/log.js');
+const log = logging('roster');
 const SHUTDOWN_SIGNALS = ['SIGINT', 'SIGTERM'];
 // Hybrid X25519 + ML-KEM-768 (FIPS 203) key exchange, first, then classical groups for older clients.
 const POST_QUANTUM_GROUP = 'X25519MLKEM768';
@@ -335,6 +336,8 @@ class VirtualServer extends EventEmitter {
 
 class Roster {
     constructor(options = {}) {
+        // Process-wide: loggers are shared by every Roster and isolated site in it.
+        if (options.logLevel !== undefined) logging.setLevel(options.logLevel);
         this.email = options.email || 'admin@example.com';
         const basePath = options.basePath || path.join(__dirname, '..', '..', '..');
         this.wwwPath = options.wwwPath || path.join(basePath, 'www');
@@ -1012,7 +1015,8 @@ class Roster {
             tlsMaxVersion: this.tlsMaxVersion,
             postQuantum: this.postQuantum,
             keepAliveTimeoutMs: this.keepAliveTimeoutMs,
-            closeTimeoutMs: this.closeTimeoutMs
+            closeTimeoutMs: this.closeTimeoutMs,
+            logLevel: logging.getLevel()
         };
         const sitesByPath = new Map();
         for (const [sitePath, keys] of keysBySitePath) {

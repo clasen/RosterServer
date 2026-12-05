@@ -71,7 +71,12 @@ declare namespace Roster {
         propagationDelay?: number;
         dryRunDelay?: number;
         dnsPollIntervalMs?: number;
-        dnsPollTimeoutMs?: number;
+        /** `null` waits for the TXT record without limit. */
+        dnsPollTimeoutMs?: number | null;
+        dryRunPollTimeoutMs?: number | null;
+        verifyDnsBeforeContinue?: boolean;
+        dnsResolvers?: string[];
+        dnsPollDebug?: boolean;
         autoContinue?: boolean;
         /** Provider-specific options passed to the DNS plugin. */
         [option: string]: unknown;
@@ -106,6 +111,8 @@ declare namespace Roster {
         serverKeyType?: ServerKeyType;
         skipLocalCheck?: boolean;
         dnsChallenge?: false | DnsChallengeOptions;
+        /** Process-wide log level. Default `'warn'`. */
+        logLevel?: 'debug' | 'info' | 'warn' | 'error' | 'none';
         disableWildcard?: boolean;
         combineWildcardCerts?: boolean;
         cluster?: boolean;

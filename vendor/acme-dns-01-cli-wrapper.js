@@ -43,64 +43,25 @@ function toPromise(fn, context) {
 
 module.exports.create = function create(config = {}) {
     const challenger = legacyCli.create(config);
-    const propagationDelay = Number.isFinite(config.propagationDelay)
-        ? config.propagationDelay
-        : 120000;
-    const envAutoContinue = process.env.ROSTER_DNS_AUTO_CONTINUE;
-    const parseAutoContinue = (value, fallback) => {
-        if (value === undefined || value === null || value === '') return fallback;
-        const normalized = String(value).trim().toLowerCase();
-        if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
-        if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
-        return fallback;
+    // Every setting comes from the dnsChallenge options given to Roster.
+    const finiteOr = (value, fallback) => (Number.isFinite(value) ? value : fallback);
+    const boolOr = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+    // A poll timeout of null, -1 or Infinity waits for the record without limit.
+    const timeoutOr = (value, fallback) => {
+        if (value === undefined) return fallback;
+        if (value === null || value === -1 || value === Infinity) return null;
+        return Number.isFinite(value) && value >= 0 ? value : fallback;
     };
-    const autoContinue = config.autoContinue !== undefined
-        ? parseAutoContinue(config.autoContinue, false)
-        : parseAutoContinue(envAutoContinue, false);
-    const dryRunDelay = Number.isFinite(config.dryRunDelay)
-        ? config.dryRunDelay
-        : Number.isFinite(Number(process.env.ROSTER_DNS_DRYRUN_DELAY_MS))
-            ? Number(process.env.ROSTER_DNS_DRYRUN_DELAY_MS)
-            : propagationDelay;
-    const parseBool = (value, fallback) => {
-        if (value === undefined || value === null || value === '') return fallback;
-        const normalized = String(value).trim().toLowerCase();
-        if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
-        if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
-        return fallback;
-    };
-    const verifyDnsBeforeContinue = config.verifyDnsBeforeContinue !== undefined
-        ? parseBool(config.verifyDnsBeforeContinue, true)
-        : parseBool(process.env.ROSTER_DNS_VERIFY_BEFORE_CONTINUE, true);
-    const dnsPollIntervalMs = Number.isFinite(config.dnsPollIntervalMs)
-        ? config.dnsPollIntervalMs
-        : Number.isFinite(Number(process.env.ROSTER_DNS_POLL_INTERVAL_MS))
-            ? Number(process.env.ROSTER_DNS_POLL_INTERVAL_MS)
-            : 15000;
-    const parseTimeoutMs = (value, fallback) => {
-        if (value === undefined || value === null || value === '') return fallback;
-        const normalized = String(value).trim().toLowerCase();
-        if (normalized === '-1' || normalized === 'inf' || normalized === 'infinite') return null;
-        const parsed = Number(normalized);
-        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-        return fallback;
-    };
-    const dnsPollTimeoutMs = config.dnsPollTimeoutMs !== undefined
-        ? parseTimeoutMs(config.dnsPollTimeoutMs, propagationDelay)
-        : parseTimeoutMs(process.env.ROSTER_DNS_POLL_TIMEOUT_MS, propagationDelay * 2);
-    const dryRunPollTimeoutMs = config.dryRunPollTimeoutMs !== undefined
-        ? parseTimeoutMs(config.dryRunPollTimeoutMs, dryRunDelay)
-        : parseTimeoutMs(process.env.ROSTER_DNS_DRYRUN_POLL_TIMEOUT_MS, dryRunDelay * 2);
-    const dnsPollDebug = config.dnsPollDebug !== undefined
-        ? parseBool(config.dnsPollDebug, true)
-        : parseBool(process.env.ROSTER_DNS_POLL_DEBUG, true);
-    const parseResolvers = (value) => String(value || '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+    const propagationDelay = finiteOr(config.propagationDelay, 120000);
+    const dryRunDelay = finiteOr(config.dryRunDelay, propagationDelay);
+    const verifyDnsBeforeContinue = boolOr(config.verifyDnsBeforeContinue, true);
+    const dnsPollIntervalMs = finiteOr(config.dnsPollIntervalMs, 15000);
+    const dnsPollTimeoutMs = timeoutOr(config.dnsPollTimeoutMs, propagationDelay * 2);
+    const dryRunPollTimeoutMs = timeoutOr(config.dryRunPollTimeoutMs, dryRunDelay * 2);
+    const dnsPollDebug = boolOr(config.dnsPollDebug, true);
     const configuredResolvers = Array.isArray(config.dnsResolvers)
         ? config.dnsResolvers.map((s) => String(s).trim()).filter(Boolean)
-        : parseResolvers(process.env.ROSTER_DNS_RESOLVERS);
+        : [];
     const effectiveResolvers = configuredResolvers.length > 0 ? configuredResolvers : ['1.1.1.1', '8.8.8.8'];
     const staticResolverClients = effectiveResolvers.map((server) => {
         const resolver = new dns.Resolver();
@@ -254,7 +215,7 @@ module.exports.create = function create(config = {}) {
         }
 
         log.info(
-            'Non-interactive mode (or autoContinue) detected. Set the TXT record now.' +
+            'DNS verification is off. Set the TXT record now.' +
             ' Continuing automatically in ' +
             effectiveDelay +
             'ms...'

@@ -298,7 +298,17 @@ The default DNS-01 integration is a wrapper around `acme-dns-01-cli`, with `prop
 
 Wildcard sites normally receive a separate wildcard certificate using DNS-01; apex/www use their regular certificate flow. `combineWildcardCerts: true` puts apex, www, and wildcard names on the primary certificate and requires DNS-01. `disableWildcard: true` ignores wildcard site registrations and discovery.
 
-To create the records automatically, install a Greenlock DNS plugin for your provider in the consuming application and pass its module name and options as the constructor's `dnsChallenge` option. For the default wrapper, configure DNS timing on that object with `propagationDelay`, `dryRunDelay`, `dnsPollIntervalMs`, and `dnsPollTimeoutMs`; the wrapper's polling interval defaults to `15000` ms.
+To create the records automatically, install a Greenlock DNS plugin for your provider in the consuming application and pass its module name and options as the constructor's `dnsChallenge` option. The default wrapper reads its settings only from that object; it reads no environment variables:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `propagationDelay` | `120000` | Wait, in ms, before continuing when DNS verification is off. |
+| `verifyDnsBeforeContinue` | `true` | Poll public resolvers until the TXT record appears. |
+| `dnsPollIntervalMs` | `15000` | Interval between polls. |
+| `dnsPollTimeoutMs` | `propagationDelay * 2` | How long to poll before continuing anyway; `null` waits without limit. |
+| `dryRunDelay`, `dryRunPollTimeoutMs` | `propagationDelay`, `dryRunDelay * 2` | The same, for Greenlock's dry-run challenge. |
+| `dnsResolvers` | `['1.1.1.1', '8.8.8.8']` | Resolvers to poll. |
+| `dnsPollDebug` | `true` | Log each poll at `info`. |
 
 New certificates use an `EC-P256` key by default, which makes each full TLS handshake much cheaper for the server than an RSA key. Clients that cannot negotiate ECDSA, such as Windows XP or Android 2.x, need `serverKeyType: 'RSA-2048'`. The key type applies to certificates issued after it is set: renewal reuses a certificate's existing key, so certificates issued before 3.2.0 keep their RSA key. To move an existing name to the configured key type, remove its directory under `greenlockStorePath/live/` and restart; Roster issues a new certificate on the first connection for that name.
 
@@ -355,13 +365,15 @@ Certificates are a separate matter: they still use classical signatures (`EC-P25
 
 Roster writes warnings and errors by default: a site that fails to load, an isolated site that crashes, a failed certificate renewal, a server that cannot listen. Startup and routine events, such as loaded sites, listening ports and issued certificates, are at `info`; details that help with debugging, such as stack traces and failed TLS handshakes from clients, are at `debug`.
 
-Set the level with `ROSTER_LOG_LEVEL`: `debug`, `info`, `warn` (default), `error`, or `none`.
+Set the level with the `logLevel` option: `debug`, `info`, `warn` (default), `error`, or `none`.
 
-```bash
-ROSTER_LOG_LEVEL=info node server.mjs
+```javascript
+const roster = new Roster({ email: 'admin@example.com', logLevel: 'info' });
 ```
 
-Messages come from two loggers: `roster` for Roster itself, and `acme` for certificate issuance and renewal. Both are [lemonlog](https://github.com/clasen/LemonLog) loggers on top of the `debug` module, so `DEBUG` still turns on lower levels for one of them, for example `DEBUG=acme:*` for every ACME detail. `ROSTER_LOG_LEVEL=none` silences both, `DEBUG` included. Errors go to stderr and the other levels to stdout; when the output is not a terminal, each line starts with an ISO timestamp. Isolated site processes inherit the environment, so they log the same way.
+The level applies to the whole process: the last Roster created with `logLevel` sets it for every Roster in it. Isolated site processes receive the level from the main process.
+
+Messages come from two loggers: `roster` for Roster itself, and `acme` for certificate issuance and renewal. Both are [lemonlog](https://github.com/clasen/LemonLog) loggers on top of the `debug` module, so `DEBUG` still turns on lower levels for one of them, for example `DEBUG=acme:*` for every ACME detail. `logLevel: 'none'` silences both, `DEBUG` included. Errors go to stderr and the other levels to stdout; when the output is not a terminal, each line starts with an ISO timestamp.
 
 ## Configuration reference
 
@@ -386,6 +398,7 @@ Pass operational settings through the constructor, using the consuming applicati
 | `isolation` | `true` (`false` with `cluster`) | One process per site directory under `start()`; `false` or `{ restartDelayMs, backlog, helloTimeoutMs }` (defaults `1000`, `511`, `10000`). See [site isolation](#site-isolation). |
 | `tlsMinVersion`, `tlsMaxVersion` | `TLSv1.2`, `TLSv1.3` | Protocol limits for created HTTPS servers. `TLSv1.3` as minimum leaves no connection without [post-quantum key exchange](#post-quantum-tls-ml-kem) available. |
 | `postQuantum` | `'prefer'` | Hybrid `X25519MLKEM768` key exchange: `'prefer'`/`true`, `'require'`, or `false`. See [post-quantum TLS](#post-quantum-tls-ml-kem). |
+| `logLevel` | `'warn'` | `debug`, `info`, `warn`, `error` or `none`, for the whole process. See [logging](#logging). |
 | `keepAliveTimeoutMs` | Node.js default (`5000`) | Idle time before a site server closes a keep-alive connection, in isolated and main-process sites. Set it above the interval at which clients repeat requests so they reuse the connection instead of paying a new TLS handshake. |
 | `serverKeyType` | `EC-P256` | Key for newly issued certificates: `EC-P256`, `EC-P384`, `RSA-2048`, `RSA-3072`, or `RSA-4096`. See [certificates](#certificates-and-dns). |
 | `skipLocalCheck` | `true` | Skips Greenlock dry-run/local challenge checks. |
