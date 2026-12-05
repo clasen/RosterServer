@@ -92,7 +92,7 @@ function get(port, servername, { pathname = '/', headers = {} } = {}) {
     });
 }
 
-function localGet(port, pathname = '/', hostname = 'localhost') {
+function localGet(port, pathname = '/', hostname = '127.0.0.1') {
     return new Promise((resolve, reject) => {
         http.get({ hostname, port, path: pathname, agent: false }, res => {
             let body = '';
@@ -100,6 +100,11 @@ function localGet(port, pathname = '/', hostname = 'localhost') {
             res.on('end', () => resolve({ status: res.statusCode, body }));
         }).on('error', reject);
     });
+}
+
+// Both loopbacks when Roster binds dual stack; hosts without IPv6 bind 0.0.0.0 and have no ::1.
+function loopbackAddresses(roster) {
+    return roster.hostname === '::' ? ['127.0.0.1', '::1'] : ['127.0.0.1'];
 }
 
 function isRunning(pid) {
@@ -316,7 +321,7 @@ it('isolates directory sites in local mode, including aliases and request plugin
     assert.equal(alias.pid, site.pid);
     assert.notEqual(other.pid, site.pid);
     assert.deepEqual(await localGet(port('other.example'), '/wp-login.php'), { status: 404, body: 'Not Found' });
-    for (const address of ['127.0.0.1', '::1']) {
+    for (const address of loopbackAddresses(roster)) {
         assert.equal(JSON.parse((await localGet(port('site.example'), '/', address)).body).pid, site.pid);
     }
 });
@@ -484,7 +489,7 @@ it('gives a socket site plain connections on its local port', { timeout: 20000 }
     await roster.start();
     const { port } = new URL(roster.getUrl('raw.example'));
     assert.notEqual(JSON.parse((await localGet(port)).body).pid, process.pid);
-    for (const address of ['127.0.0.1', '::1']) assert.equal((await localGet(port, '/', address)).status, 200);
+    for (const address of loopbackAddresses(roster)) assert.equal((await localGet(port, '/', address)).status, 200);
     assert.equal(fs.readFileSync(`${marker}.head`, 'utf8'), '0');
     await roster.close();
     assert.equal(fs.readFileSync(marker, 'utf8'), 'closed');

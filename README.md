@@ -28,7 +28,7 @@ await roster.start();
 console.log(roster.getUrl('example.com'));
 ```
 
-Local mode binds to `hostname` (default `::`, IPv4 and IPv6 on all interfaces), skips certificates, and assigns domain ports within `minLocalPort`–`maxLocalPort` (default `4000`–`9999`). Assignments use a domain hash and resolve collisions within the instance; they do not probe for available OS ports. A bind failure rejects startup. Read the assigned URL with `getUrl()` instead of hardcoding a sample port.
+Local mode binds to `hostname` (default `::`, IPv4 and IPv6 on all interfaces; `0.0.0.0` on hosts without IPv6), skips certificates, and assigns domain ports within `minLocalPort`–`maxLocalPort` (default `4000`–`9999`). Assignments use a domain hash and resolve collisions within the instance; they do not probe for available OS ports. A bind failure rejects startup. Read the assigned URL with `getUrl()` instead of hardcoding a sample port.
 
 For production HTTPS, use a real contact email, public DNS pointing to the host, and explicit storage paths:
 
@@ -355,7 +355,7 @@ Pass operational settings through the constructor, using the consuming applicati
 | `filename` | `index` | Script entry basename, without extension. |
 | `local` | `false` | Local HTTP mode with assigned ports and no certificates. |
 | `port` | `443` | Default port for manual registrations and routing helpers. |
-| `hostname` | `::` | Bind address in production and local mode. |
+| `hostname` | `::`, or `0.0.0.0` without IPv6 | Bind address in production and local mode. The default listens on all interfaces: dual stack where the host has an IPv6 address, IPv4 only otherwise. An explicit value is used as given. |
 | `minLocalPort`, `maxLocalPort` | `4000`, `9999` | Inclusive local assignment range. |
 | `staging` | `false` | ACME staging environment. |
 | `autoCertificates` | `true` | Certificate runtime during `init()`; disable for serving-only workers. |
@@ -420,6 +420,8 @@ Enable `trustProxy` only behind a trusted proxy that overwrites `X-Forwarded-For
 | Static deep links return `404` | There is no SPA fallback; use a site handler when that behavior is required. |
 | Socket.IO falls through or double-responds | Attach it to the supplied virtual server, return the ordinary HTTP handler, and let Socket.IO own its endpoint. |
 | Certificates are missing in a worker | Ensure the manager has issued them into the same store before worker startup. `init()` alone does not bind ACME HTTP. |
+| Startup fails with `EAFNOSUPPORT` | The host has no IPv6 but `hostname` is set to an IPv6 address such as `::`; leave it unset or use `0.0.0.0`. |
+| Log warns it could not verify the MX record of the maintainer contact | DNS failed at startup or the `email` domain has no MX record. Startup continues; set a real, mail-capable `email` for certificate notices. |
 | Shutdown times out | Inspect the aggregated errors and site hooks, active requests, and pending certificate operations. |
 
 Local integration checks cover Node HTTP/TLS and Socket.IO polling/WebSocket shutdown on Node and Bun, and the test suite runs on both. Bun's `node:https` server never invokes `SNICallback`, lacks `addContext()` and `setSecureContext()`, and cannot adopt a socket passed to `emit('connection')` (checked on Bun 1.3.4 through 1.4.4). Before Bun 1.4.3, `tls.Server` also ignores `setSecureContext()`, so Roster requires Bun 1.4.3 or later. On Bun, Roster therefore terminates TLS with a `tls.Server` in front of an `http.Server`, so per-host certificates, certificate reload, custom HTTPS ports and site isolation behave as on Node. The visible difference is the server's class: on Bun, `Roster.createHttpsServer()`, `createManagedHttpsServer()` and `createServingHttpsServer()` return an `http.Server` whose `listen()`, `close()`, `address()` and certificate methods act on the inner `tls.Server`, so `instanceof https.Server` is `false` there.

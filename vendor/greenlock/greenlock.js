@@ -41,11 +41,13 @@ G.create = function(gconf) {
             }
 
             // TODO send welcome message with benefit info
-            U._validMx(gconf.maintainerEmail).catch(function() {
-                log.error('Invalid maintainer contact:', gconf.maintainerEmail);
-
-                // maybe move this to init and don't exit the process, just in case
-                process.exit(1);
+            // A failed MX lookup is often a DNS hiccup at boot; it must not take down every site in the process.
+            U._validMx(gconf.maintainerEmail).catch(function(error) {
+                log.warn(
+                    'Could not verify the MX record of the maintainer contact',
+                    gconf.maintainerEmail + ':',
+                    (error && (error.code || error.message)) || error
+                );
             });
         }
 

@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const net = require('net');
+const os = require('os');
 const tls = require('tls');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
@@ -13,6 +14,12 @@ const { IsolatedSite } = require('./lib/isolated-site.js');
 const { parseClientHello } = require('./lib/client-hello.js');
 const log = require('lemonlog')('roster');
 const SHUTDOWN_SIGNALS = ['SIGINT', 'SIGTERM'];
+
+// Like Node's own listen(): all interfaces over IPv6 (dual stack) when the host has IPv6, otherwise IPv4.
+function defaultHostname() {
+    const addresses = Object.values(os.networkInterfaces()).flat();
+    return addresses.some(address => address && (address.family === 'IPv6' || address.family === 6)) ? '::' : '0.0.0.0';
+}
 const SERVER_KEY_TYPES = ['RSA-2048', 'RSA-3072', 'RSA-4096', 'EC-P256', 'EC-P384'];
 // A request plugin carrying { module, export, options } under this key can be recreated in isolated site processes.
 const PLUGIN_SOURCE = Symbol.for('roster-server.plugin-source');
@@ -354,7 +361,7 @@ class Roster {
             throw new TypeError('closeTimeoutMs must be a positive finite number');
         }
         this._sniCallback = null;
-        this.hostname = options.hostname ?? '::';
+        this.hostname = options.hostname ?? defaultHostname();
         this.filename = options.filename || 'index';
         this.minLocalPort = options.minLocalPort || 4000;
         this.maxLocalPort = options.maxLocalPort || 9999;

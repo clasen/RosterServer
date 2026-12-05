@@ -92,11 +92,21 @@ it('waits for listening, shares start, and closes owned servers once', async t =
     await assert.rejects(roster.start(), /closing or closed/);
 });
 
+it('binds dual stack by default only where the host has IPv6, and keeps an explicit hostname', t => {
+    const interfaces = t.mock.method(os, 'networkInterfaces', () => ({
+        lo: [{ family: 'IPv4', address: '127.0.0.1' }, { family: 'IPv6', address: '::1' }]
+    }));
+    assert.equal(createRoster(t).hostname, '::');
+    interfaces.mock.mockImplementation(() => ({ lo: [{ family: 'IPv4', address: '127.0.0.1' }] }));
+    assert.equal(createRoster(t).hostname, '0.0.0.0');
+    assert.equal(createRoster(t, { hostname: '::' }).hostname, '::');
+});
+
 it('rejects bind failures and rolls back already opened ports', async t => {
-    const blocker = http.createServer();
-    await new Promise(resolve => blocker.listen(0, '::', resolve));
-    t.after(() => new Promise(resolve => blocker.close(resolve)));
     const roster = createRoster(t);
+    const blocker = http.createServer();
+    await new Promise(resolve => blocker.listen(0, roster.hostname, resolve));
+    t.after(() => new Promise(resolve => blocker.close(resolve)));
     const ports = [0, blocker.address().port];
     roster.assignPortToDomain = () => ports.shift();
     let cleaned = 0;
