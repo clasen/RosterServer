@@ -23,7 +23,11 @@ The only runtime dependency left in `package.json` is `lemonlog` (logging), with
   `dist/`, browser builds and build scripts are dropped. Each package keeps its
   `LICENSE` and its original `package.json` as a record of where it came from.
 - Every change to upstream code is marked in the file with a
-  `Patched (roster-server)` or `Added (roster-server)` comment and listed below.
+  `Patched (roster-server)`, `Added (roster-server)` or `Rewritten (roster-server)`
+  comment and listed below.
+- Prefer the runtime's `crypto` over hand-written key and certificate encoding.
+  Key generation, key import and export, signing and certificate parsing all go
+  through Node or Bun; the only DER Roster still writes is the CSR structure.
 - `test/vendored-deps.test.js` fails if any of this code is loaded from
   `node_modules`.
 
@@ -42,12 +46,10 @@ taken from.
 | Package | Version | License | Integrity |
 |---|---|---|---|
 | `@root/acme` | 3.1.0 | MPL-2.0 | `sha512-GAyaW63cpSYd2KvVp5lHLbCWeEhJPKZK9nsJvZJOKsD9Uv88KEttn4FpDZEJ+2q3Jsey0DWpuQ2I4ft0JV9p2w==` |
-| `@root/csr` | 0.8.1 | MPL-2.0 | `sha512-hKl0VuE549TK6SnS2Yn9nRvKbFZXn/oAg+dZJU/tlKl/f/0yRXeuUzf8akg3JjtJq+9E592zDqeXZ7yyrg8fSQ==` |
-| `@root/keypairs` | 0.10.3 | MPL-2.0 | `sha512-hbmjVbk/G99Z1XlUzJM4VOAaR8jm4vMnfwpZL301FA24ubJ/bOjj6enCrz9gKsQvBO6RY4/R4MgUuWpXeqeZZQ==` |
+| `@root/csr` (rewritten) | 0.8.1 | MPL-2.0 | `sha512-hKl0VuE549TK6SnS2Yn9nRvKbFZXn/oAg+dZJU/tlKl/f/0yRXeuUzf8akg3JjtJq+9E592zDqeXZ7yyrg8fSQ==` |
+| `@root/keypairs` (rewritten) | 0.10.3 | MPL-2.0 | `sha512-hbmjVbk/G99Z1XlUzJM4VOAaR8jm4vMnfwpZL301FA24ubJ/bOjj6enCrz9gKsQvBO6RY4/R4MgUuWpXeqeZZQ==` |
 | `@root/encoding` | 1.0.1 | MPL-2.0 | `sha512-OaEub02ufoU038gy6bsNHQOjIn8nUjGiLcaRmJ40IUykneJkIW5fxDqKxQx48cszuNflYldsJLPPXCrGfHs8yQ==` |
 | `@root/asn1` | 1.0.2 | MPL-2.0 | `sha512-v9TNX5n06882Z+TSkXrY2jCvoEHlrPB2Nnto5hhi3wRZrsR8XumdgpPDk/XCI33tA8XpxmCCS2kh0ZDwd3AIlg==` |
-| `@root/pem` | 1.0.4 | MPL-2.0 | `sha512-rEUDiUsHtild8GfIjFE9wXtcVxeS+ehCJQBwbQQ3IVfORKHK93CFnRtkr69R75lZFjcmKYVc+AXDB+AeRFOULA==` |
-| `@root/x509` | 0.7.2 | MPL-2.0 | `sha512-ENq3LGYORK5NiMFHEVeNMt+fTXaC7DTS6sQXoqV+dFdfT0vmiL5cDLjaXQhaklJQq0NiwicZegzJRl1ZOTp3WQ==` |
 | `@root/mkdirp` | 1.0.0 | MPL-2.0 | `sha512-hxGAYUx5029VggfG+U9naAhQkoMSXtOeXtbql97m3Hi6/sQSRL/4khKZPyOF6w11glyCOU38WCNLu9nUcSjOfA==` |
 | `@greenlock/manager` | 3.1.0 | MPL-2.0 | `sha512-PBy5CMK+j4oD7sj7hF5qE+xKEOSiiuL2hHd5X5ttEbtnTSDKjNeqbrR5k2ZddwVNdjOVeBIeuqlm81IFZ+Ftew==` |
 | `greenlock-manager-fs` | 3.1.1 | MPL-2.0 | `sha512-np6qdnPIOZx40PAcSQcqK1eMPWjTKxsxcgRd/OVg0ai49WC1Ds74CTrwmB84pq2n53ikbnDBQFmKEQ4AC0DK8w==` |
@@ -55,9 +57,13 @@ taken from.
 | `safe-replace` | 1.1.0 | MIT OR Apache-2.0 | `sha512-9/V2E0CDsKs9DWOOwJH7jYpSl9S3N05uyevNjvsnDauBqRowBPOyot1fIvV5N2IuZAbYyvrTXrYFVG0RZInfFw==` |
 | `acme-http-01-standalone` | 3.0.5 | MPL-2.0 | `sha512-W4GfK+39GZ+u0mvxRVUcVFCG6gposfzEnSBF20T/NUwWAKG59wQT1dUbS1NixRIAsRuhpGc4Jx659cErFQH0Pg==` |
 | `acme-dns-01-cli` | 3.0.7 | MPL-2.0 | `sha512-Aa4bUpq6ftX1VODiShOetOY5U0tsXY5EV7+fQwme3Q8Y9rjYBArBXHgFCAVKtK1AF+Ev8pIuF6Z42hzMFa73/w==` |
-| `cert-info` | 1.5.1 | MPL-2.0 | `sha512-eoQC/yAgW3gKTKxjzyClvi+UzuY97YCjcl+lSqbsGIy7HeGaWxCPOQFivhUYm27hgsBMhsJJFya3kGvK6PMIcQ==` |
 | `redirect-https` | 1.3.1 | MIT OR Apache-2.0 | `sha512-Stex2nI+tMpZXKvy++32TiBXEy+GdpAfp3EUnl5BqCiJ5f5i6XvUSFrs7TR7IoRSlthM7ZtD89uYGTtJBXlFYg==` |
 | `escape-html` | 1.0.3 | MIT | `sha512-NiSupZ4OeuGwr68lGIeym/ksIZMJodUGOSCZ/FSnTxcrekbvqrgdUxlJOMpijaKZVjAJrWrGs/6Jy8OMuyj9ow==` |
+
+`@root/pem` 1.0.4, `@root/x509` 0.7.2 and `cert-info` 1.5.1 were vendored and
+then replaced by the runtime's `crypto` (see below), so they are no longer here.
+The `package.json` files of the rewritten packages are kept as a record and
+still list the dependencies upstream had.
 
 These were vendored earlier and carry changes of their own, recorded in their
 git history (`git log -- vendor/greenlock`):
@@ -72,10 +78,29 @@ git history (`git log -- vendor/greenlock`):
 
 - **All packages**: requires of other vendored packages rewritten to relative
   paths. `@root/acme` uses `request/request.js` instead of `@root/request`.
-- **`@root/keypairs`** `lib/node/generate-privkey.js`: RSA key generation uses
-  only `crypto.generateKeyPairSync`. Upstream fell back to `ursa` and
-  `node-forge`, which would have resolved from the host application's
-  `node_modules`; those fallback files are removed.
+- **`@root/keypairs`** `keypairs.js` (rewritten; `rsa.js`, `ecdsa.js` and `lib/`
+  removed): generation, PEM/JWK import and export, and signing use `crypto`.
+  The API ACME.js, CSR.js and Greenlock call is kept, with the same JWK shapes
+  and PEM formats (EC private SEC1, RSA private PKCS#1, EC public SPKI, RSA
+  public PKCS#1), byte for byte. Upstream also fell back to `ursa` and
+  `node-forge` from the host application's `node_modules` for RSA keys.
+  Behavior changes:
+  - Thumbprints use SHA-256 for every key, as RFC 7638 and ACME require.
+    Upstream used SHA-384 for P-384 keys, so HTTP-01 and DNS-01 key
+    authorizations were wrong for P-384 account keys.
+  - `signJws` signs ACME external account bindings with HMAC; upstream threw.
+  - `parse`, `parseOrGenerate`, `signJwt` and SSH keys are gone (unused).
+- **`@root/csr`** `csr.js` (rewritten): the public key is the runtime's
+  SubjectPublicKeyInfo and the request is signed with `crypto.sign`; the
+  structure is built with `@root/asn1`. P-384 CSRs declare `ecdsa-with-SHA384`:
+  upstream declared SHA-256 but signed with SHA-384, so those CSRs failed
+  verification. RSA CSRs always use SHA-256 (upstream signed 3072 and 4096-bit
+  RSA CSRs with SHA-384 and SHA-512 under a SHA-256 label). For P-256 and RSA
+  2048 the output is unchanged; RSA CSRs are byte-identical.
+- **`greenlock`** `utils.js`: certificate subject, altnames and validity come
+  from `crypto.X509Certificate` instead of `cert-info`, which also handles
+  certificates valid past 2049 (GeneralizedTime).
+- **`@root/acme`** `acme.js`: uses its own `lib/node/sha2.js`.
 - **`safe-replace`** `index.js`: uses native promises. Upstream preferred
   `bluebird` whenever the host application had it installed.
 - **`greenlock-store-fs`** `promise.js`: uses native promises and no longer

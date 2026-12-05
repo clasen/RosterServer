@@ -6,9 +6,9 @@ var promisify = require('util').promisify;
 //var resolveSoa = promisify(require('dns').resolveSoa);
 var resolveMx = promisify(require('dns').resolveMx);
 var punycode = require('punycode');
+var crypto = require('crypto');
 var Keypairs = require('../@root/keypairs/keypairs.js');
 // TODO move to @root
-var certParser = require('../cert-info/index.js');
 
 U._parseDuration = function(str) {
     if ('number' === typeof str) {
@@ -217,8 +217,35 @@ U._jwkToSet = function(jwk) {
     });
 };
 
+// Patched (roster-server): reads the certificate with the runtime's
+// crypto.X509Certificate instead of the cert-info package.
+U._certInfo = function(pem) {
+    var cert = new crypto.X509Certificate(pem);
+    var subject = (String(cert.subject).match(/(?:^|\n)CN=([^\n]*)/) || [])[1];
+    var altnames = [];
+    String(cert.subjectAltName || '')
+        .split(/,\s*/)
+        .forEach(function(entry) {
+            var m = entry.match(/^DNS:(.*)$/);
+            if (m) {
+                altnames.push(m[1]);
+            }
+        });
+    var issuedAt = Date.parse(cert.validFrom);
+    var expiresAt = Date.parse(cert.validTo);
+    if (isNaN(issuedAt) || isNaN(expiresAt)) {
+        throw new Error('certificate has unreadable validity dates');
+    }
+    return {
+        subject: subject,
+        altnames: altnames.length ? altnames : undefined,
+        issuedAt: issuedAt,
+        expiresAt: expiresAt
+    };
+};
+
 U._attachCertInfo = function(results) {
-    var certInfo = certParser.info(results.cert);
+    var certInfo = U._certInfo(results.cert);
 
     // subject, altnames, issuedAt, expiresAt
     Object.keys(certInfo).forEach(function(key) {

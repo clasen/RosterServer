@@ -14,8 +14,7 @@ const { execFileSync } = require('node:child_process');
 const VENDOR = path.join(__dirname, '..', 'vendor');
 const Keypairs = require('../vendor/@root/keypairs/keypairs.js');
 const CSR = require('../vendor/@root/csr/csr.js');
-const PEM = require('../vendor/@root/pem/index.js');
-const certInfo = require('../vendor/cert-info/index.js');
+const GreenlockUtils = require('../vendor/greenlock/utils.js');
 const plugins = require('../vendor/greenlock/plugins.js');
 const vendored = require('../vendor/greenlock/lib/vendored.js');
 
@@ -73,36 +72,106 @@ it('does not resolve any ACME/TLS module from node_modules', () => {
     assert.deepEqual(outside, []);
 });
 
-for (const kty of ['EC', 'RSA']) {
-    it(`generates a ${kty} key, a CSR and reads the issued certificate`, { skip: !hasOpenssl() && 'openssl not installed' }, async () => {
-        const pair = await Keypairs.generate({ kty });
+function selfSign(dir, keyFile, csrFile, domains, days) {
+    // A SAN extension makes it an X.509 v3 certificate, the shape ACME CAs issue.
+    fs.writeFileSync(path.join(dir, 'ext.cnf'), 'subjectAltName=' + domains.map(d => 'DNS:' + d).join(',') + '\n');
+    const certFile = path.join(dir, 'cert.pem');
+    execFileSync('openssl', ['x509', '-req', '-in', csrFile, '-signkey', keyFile, '-extfile', path.join(dir, 'ext.cnf'),
+        '-days', String(days), '-out', certFile], { stdio: 'ignore' });
+    return fs.readFileSync(certFile, 'utf8');
+}
+
+for (const [label, opts] of [['EC P-256', { kty: 'EC' }], ['EC P-384', { kty: 'EC', namedCurve: 'P-384' }],
+    ['RSA 2048', { kty: 'RSA', modulusLength: 2048 }]]) {
+    it(`generates a ${label} key, a CSR and reads the issued certificate`, { skip: !hasOpenssl() && 'openssl not installed' }, async () => {
+        const pair = await Keypairs.generate(opts);
+        assert.equal(pair.private.kid, pair.public.kid);
+        assert.equal(pair.public.d, undefined);
         const privateKeyPem = await Keypairs.export({ jwk: pair.private });
-        // The exported key must be usable by the runtime's own crypto.
-        const nativeKey = crypto.createPrivateKey(privateKeyPem);
-        assert.equal(nativeKey.asymmetricKeyType, kty === 'EC' ? 'ec' : 'rsa');
+        assert.match(privateKeyPem, opts.kty === 'EC' ? /^-----BEGIN EC PRIVATE KEY-----/ : /^-----BEGIN RSA PRIVATE KEY-----/);
+        assert.deepEqual(await Keypairs.import({ pem: privateKeyPem }), pair.private);
 
-        const domains = ['example.com', 'www.example.com'];
+        const domains = ['example.com', 'www.example.com', '*.example.com'];
         const csrPem = await CSR.csr({ jwk: pair.private, domains, encoding: 'pem' });
-        assert.match(csrPem, /-----BEGIN CERTIFICATE REQUEST-----/);
-        assert.ok(PEM.parseBlock(csrPem).bytes.length > 0);
+        assert.deepEqual(CSR._info(csrPem), { subject: 'example.com', altnames: domains });
+        const der = await CSR.csr({ jwk: pair.private, domains, encoding: 'der' });
+        assert.deepEqual(CSR._info(Buffer.from(der).toString('base64url')), { subject: 'example.com', altnames: domains });
 
-        const dir = fs.mkdtempSync(path.join(tmp, kty + '-'));
-        fs.writeFileSync(path.join(dir, 'csr.pem'), csrPem);
-        fs.writeFileSync(path.join(dir, 'key.pem'), privateKeyPem);
-        execFileSync('openssl', ['req', '-in', path.join(dir, 'csr.pem'), '-noout', '-verify'], { stdio: 'ignore' });
-        // A SAN extension makes it an X.509 v3 certificate, the shape ACME CAs issue and cert-info expects.
-        fs.writeFileSync(path.join(dir, 'ext.cnf'), 'subjectAltName=' + domains.map(d => 'DNS:' + d).join(',') + '\n');
-        execFileSync('openssl', ['x509', '-req', '-in', path.join(dir, 'csr.pem'), '-signkey', path.join(dir, 'key.pem'),
-            '-extfile', path.join(dir, 'ext.cnf'), '-days', '30', '-out', path.join(dir, 'cert.pem')], { stdio: 'ignore' });
-        const certPem = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
+        const dir = fs.mkdtempSync(path.join(tmp, 'csr-'));
+        const csrFile = path.join(dir, 'csr.pem');
+        const keyFile = path.join(dir, 'key.pem');
+        fs.writeFileSync(csrFile, csrPem);
+        fs.writeFileSync(keyFile, privateKeyPem);
+        // Throws if the CSR's self-signature does not verify.
+        execFileSync('openssl', ['req', '-in', csrFile, '-noout', '-verify'], { stdio: 'ignore' });
+        const certPem = selfSign(dir, keyFile, csrFile, domains.slice(0, 2), 30);
 
-        const info = certInfo.info(certPem);
+        const info = GreenlockUtils._certInfo(certPem);
         const native = new crypto.X509Certificate(certPem);
         assert.equal(info.expiresAt, Date.parse(native.validTo));
         assert.equal(info.issuedAt, Date.parse(native.validFrom));
         assert.equal(info.subject, 'example.com');
+        assert.deepEqual(info.altnames, domains.slice(0, 2));
     });
 }
+
+it('reads certificates that expire after 2049', { skip: !hasOpenssl() && 'openssl not installed' }, async () => {
+    // X.509 switches from UTCTime to GeneralizedTime in 2050.
+    const pair = await Keypairs.generate({ kty: 'EC' });
+    const dir = fs.mkdtempSync(path.join(tmp, 'far-'));
+    fs.writeFileSync(path.join(dir, 'key.pem'), await Keypairs.export({ jwk: pair.private }));
+    fs.writeFileSync(path.join(dir, 'csr.pem'), await CSR.csr({ jwk: pair.private, domains: ['far.example'], encoding: 'pem' }));
+    const certPem = selfSign(dir, path.join(dir, 'key.pem'), path.join(dir, 'csr.pem'), ['far.example'], 12000);
+    const info = GreenlockUtils._certInfo(certPem);
+    assert.ok(new Date(info.expiresAt).getUTCFullYear() >= 2050);
+    assert.equal(info.expiresAt, Date.parse(new crypto.X509Certificate(certPem).validTo));
+});
+
+it('computes RFC 7638 thumbprints with SHA-256', async () => {
+    // RFC 7638, section 3.1.
+    const jwk = {
+        kty: 'RSA', e: 'AQAB', alg: 'RS256', kid: '2011-04-29',
+        n: '0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw'
+    };
+    assert.equal(await Keypairs.thumbprint({ jwk }), 'NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs');
+    // ACME key authorizations need SHA-256 for P-384 account keys too.
+    const { public: pub } = await Keypairs.generate({ kty: 'EC', namedCurve: 'P-384' });
+    const canonical = JSON.stringify({ crv: pub.crv, kty: 'EC', x: pub.x, y: pub.y });
+    assert.equal(await Keypairs.thumbprint({ jwk: pub }), crypto.createHash('sha256').update(canonical).digest('base64url'));
+});
+
+for (const [alg, opts] of [['ES256', { kty: 'EC' }], ['ES384', { kty: 'EC', namedCurve: 'P-384' }], ['RS256', { kty: 'RSA' }]]) {
+    it(`signs ACME JWS requests with ${alg}`, async () => {
+        const { private: jwk } = await Keypairs.generate(opts);
+        const jws = await Keypairs.signJws({ jwk, protected: { url: 'https://acme.test/new-order', nonce: 'n1', kid: 'https://acme.test/acct/1' },
+            payload: Buffer.from('{"identifiers":[]}') });
+        const header = JSON.parse(Buffer.from(jws.protected, 'base64url'));
+        assert.equal(header.alg, alg);
+        assert.equal(header.kid, 'https://acme.test/acct/1');
+        const publicKey = crypto.createPublicKey(await Keypairs.export({ jwk, public: true }));
+        assert.ok(crypto.verify('sha' + alg.slice(2), Buffer.from(jws.protected + '.' + jws.payload),
+            { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(jws.signature, 'base64url')));
+    });
+}
+
+it('signs external account bindings with HMAC', async () => {
+    const secret = crypto.randomBytes(32).toString('base64url');
+    const jws = await Keypairs.signJws({ secret, protected: { alg: 'HS256', kid: 'eab-1', url: 'https://acme.test/new-acct' },
+        payload: Buffer.from('{"kty":"EC"}') });
+    const expected = crypto.createHmac('sha256', Buffer.from(secret, 'base64url'))
+        .update(jws.protected + '.' + jws.payload).digest('base64url');
+    assert.equal(jws.signature, expected);
+});
+
+it('rejects certificates, encrypted keys and unsupported curves as keys', async () => {
+    const certPem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+    await assert.rejects(Keypairs.import({ pem: certPem }), /unencrypted PEM private or public key/);
+    await assert.rejects(Keypairs.import({ pem: '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIB\n-----END ENCRYPTED PRIVATE KEY-----' }),
+        /unencrypted/);
+    await assert.rejects(Keypairs.generate({ kty: 'EC', namedCurve: 'P-521' }), /P-256 or P-384/);
+    const { public: pub } = await Keypairs.generate({ kty: 'EC' });
+    await assert.rejects(Keypairs.export({ jwk: pub, format: 'pkcs8' }), /public keys export as 'spki'/);
+});
 
 it('stores and reads back a certificate with greenlock-store-fs', { skip: !hasOpenssl() && 'openssl not installed' }, async () => {
     const pair = await Keypairs.generate({ kty: 'EC' });

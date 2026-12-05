@@ -3,62 +3,67 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 'use strict';
-/*global Promise*/
 
-var Enc = require('../encoding/encoding.js');
+// Rewritten (roster-server): the public key comes from the runtime's crypto as
+// SubjectPublicKeyInfo DER and the request is signed with crypto.sign, so the
+// only hand-written encoding left is the request structure itself, built with
+// @root/asn1. Differences from upstream @root/csr 0.8.1:
+// - The signature algorithm in the CSR matches the hash used: P-384 keys sign
+//   with ecdsa-with-SHA384. Upstream declared ecdsa-with-SHA256 but signed with
+//   SHA-384, so P-384 CSRs failed verification.
+// - RSA CSRs always use sha256WithRSAEncryption, also for 3072 and 4096-bit
+//   keys, where upstream declared SHA-256 but signed with SHA-384 or SHA-512.
+// - CSR._info returns only subject and altnames, the fields ACME.js reads.
 
-var ASN1 = require('../asn1/packer'); // DER, actually
-var Asn1 = ASN1.Any;
-var BitStr = ASN1.BitStr;
-var UInt = ASN1.UInt;
-var Asn1Parser = require('../asn1/parser');
-var PEM = require('../pem/index.js');
-var X509 = require('../x509/index.js');
-// TODO @root/keypairs/sign
+var crypto = require('crypto');
+var ASN1 = require('../asn1/packer.js');
+var Asn1Parser = require('../asn1/parser.js');
 var Keypairs = require('../keypairs/keypairs.js');
 
-// TODO find a way that the prior node-ish way of `module.exports = function () {}` isn't broken
+var Asn1 = ASN1.Any;
+var UInt = ASN1.UInt;
+var BitStr = ASN1.BitStr;
+
 var CSR = module.exports;
 
-// { jwk, domains }
-CSR.csr = function(opts) {
-	// We're using a Promise here to be compatible with the browser version
-	// which will probably use the webcrypto API for some of the conversions
-	return CSR._prepare(opts).then(function(opts) {
-		return CSR.create(opts).then(function(bytes) {
-			return CSR._encode(opts, bytes);
+var OID = {
+	commonName: '550403',
+	subjectAltName: '551d11',
+	extensionRequest: '2a864886f70d01090e',
+	ecdsaWithSHA256: '2a8648ce3d040302',
+	ecdsaWithSHA384: '2a8648ce3d040303',
+	sha256WithRSAEncryption: '2a864886f70d01010b'
+};
+
+function hex(str) {
+	return Buffer.from(str, 'utf8').toString('hex');
+}
+
+// { jwk | key | pem, domains, encoding: 'der' | 'pem' } => DER bytes or PEM string
+CSR.csr = function (opts) {
+	return CSR._prepare(opts).then(function (opts) {
+		return CSR.create(opts).then(function (der) {
+			return CSR._encode(opts, der);
 		});
 	});
 };
 
-CSR._prepare = function(opts) {
-	return Promise.resolve().then(function() {
-		opts = JSON.parse(JSON.stringify(opts));
-
-		// We do a bit of extra error checking for user convenience
+CSR._prepare = function (opts) {
+	return Promise.resolve().then(function () {
 		if (!opts) {
-			throw new Error(
-				'You must pass options with key and domains to rsacsr'
-			);
+			throw new Error('You must pass options with key and domains');
 		}
+		opts = JSON.parse(JSON.stringify(opts));
 		if (!Array.isArray(opts.domains) || 0 === opts.domains.length) {
-			new Error('You must pass options.domains as a non-empty array');
+			throw new Error('You must pass options.domains as a non-empty array');
 		}
-
-		// I need to check that 例.中国 is a valid domain name
 		if (
-			!opts.domains.every(function(d) {
-				// allow punycode? xn--
-				if (
-					'string' === typeof d /*&& /\./.test(d) && !/--/.test(d)*/
-				) {
-					return true;
-				}
+			!opts.domains.every(function (d) {
+				return 'string' === typeof d && d.length > 0;
 			})
 		) {
 			throw new Error('You must pass options.domains as strings');
 		}
-
 		if (opts.jwk) {
 			return opts;
 		}
@@ -69,139 +74,77 @@ CSR._prepare = function(opts) {
 		if (!opts.pem && !opts.key) {
 			throw new Error('You must pass options.key as a JSON web key');
 		}
-
-		return Keypairs.import({ pem: opts.pem || opts.key }).then(function(
-			pair
-		) {
-			opts.jwk = pair.private;
+		return Keypairs.import({ pem: opts.pem || opts.key }).then(function (jwk) {
+			opts.jwk = jwk;
 			return opts;
 		});
 	});
 };
 
-CSR._encode = function(opts, bytes) {
+CSR._encode = function (opts, der) {
 	if ('der' === (opts.encoding || '').toLowerCase()) {
-		return bytes;
+		return der;
 	}
-	return PEM.packBlock({
-		type: 'CERTIFICATE REQUEST',
-		bytes: bytes /* { jwk: jwk, domains: opts.domains } */
+	var b64 = Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\n');
+	return '-----BEGIN CERTIFICATE REQUEST-----\n' + b64 + '\n-----END CERTIFICATE REQUEST-----';
+};
+
+// { jwk, domains } => DER bytes of the signed request
+CSR.create = function (opts) {
+	return Promise.resolve().then(function () {
+		var jwk = opts.jwk;
+		if (!jwk || !jwk.d) {
+			throw new Error('a private key is required to sign the request');
+		}
+		var bits = 'EC' === jwk.kty && 'P-384' === jwk.crv ? '384' : '256';
+		var algorithm;
+		if ('EC' === jwk.kty) {
+			algorithm = Asn1('30', Asn1('06', '384' === bits ? OID.ecdsaWithSHA384 : OID.ecdsaWithSHA256));
+		} else {
+			algorithm = Asn1('30', Asn1('06', OID.sha256WithRSAEncryption), Asn1('05'));
+		}
+		var request = CSR.request({ jwk: jwk, domains: opts.domains, encoding: 'hex' });
+		var alg = 'EC' === jwk.kty ? 'ES' + bits : 'RS256';
+		return Keypairs.sign({ jwk: jwk, alg: alg, format: 'x509' }, Buffer.from(request, 'hex')).then(
+			function (sig) {
+				return Buffer.from(Asn1('30', request, algorithm, BitStr(Buffer.from(sig).toString('hex'))), 'hex');
+			}
+		);
 	});
 };
 
-// { jwk, domains }
-CSR.create = function createCsr(opts) {
-	var hex = CSR.request({
-		jwk: opts.jwk,
-		domains: opts.domains,
-		encoding: 'hex'
-	});
-	return CSR._sign(opts.jwk, hex).then(function(csr) {
-		return Enc.hexToBuf(csr);
-	});
-};
-
-//
-// EC / RSA
-//
-// { jwk, domains }
-CSR.request = function createCsrBody(opts) {
-	var asn1pub;
-	if (/^EC/i.test(opts.jwk.kty)) {
-		asn1pub = X509.packCsrEcPublicKey(opts.jwk);
-	} else {
-		asn1pub = X509.packCsrRsaPublicKey(opts.jwk);
-	}
-	var hex = X509.packCsr(asn1pub, opts.domains);
-	if ('hex' === opts.encoding) {
-		return hex;
-	}
-	// der
-	return Enc.hexToBuf(hex);
-};
-
-CSR._sign = function csrEcSig(jwk, request) {
-	// Took some tips from https://gist.github.com/codermapuche/da4f96cdb6d5ff53b7ebc156ec46a10a
-	// TODO will have to convert web ECDSA signatures to PEM ECDSA signatures (but RSA should be the same)
-	// TODO have a consistent non-private way to sign
-	return Keypairs.sign(
-		{ jwk: jwk, format: 'x509' },
-		Enc.hexToBuf(request)
-	).then(function(sig) {
-		return CSR._toDer({
-			request: request,
-			signature: sig,
-			kty: jwk.kty
-		});
-	});
-};
-
-CSR._toDer = function encode(opts) {
-	var sty;
-	if (/^EC/i.test(opts.kty)) {
-		// 1.2.840.10045.4.3.2 ecdsaWithSHA256 (ANSI X9.62 ECDSA algorithm with SHA256)
-		sty = Asn1('30', Asn1('06', '2a8648ce3d040302'));
-	} else {
-		// 1.2.840.113549.1.1.11 sha256WithRSAEncryption (PKCS #1)
-		sty = Asn1('30', Asn1('06', '2a864886f70d01010b'), Asn1('05'));
-	}
-	return Asn1(
+// CertificationRequestInfo (RFC 2986): version, subject CN, public key, and a
+// subjectAltName extension request with every domain.
+CSR.request = function (opts) {
+	var jwk = Keypairs.neuter({ jwk: opts.jwk });
+	var spki = crypto
+		.createPublicKey({ key: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, n: jwk.n, e: jwk.e }, format: 'jwk' })
+		.export({ type: 'spki', format: 'der' })
+		.toString('hex');
+	var info = Asn1(
 		'30',
-		// The Full CSR Request Body
-		opts.request,
-		// The Signature Type
-		sty,
-		// The Signature
-		BitStr(Enc.bufToHex(opts.signature))
-	);
-};
-
-X509.packCsr = function(asn1pubkey, domains) {
-	return Asn1(
-		'30',
-		// Version (0)
 		UInt('00'),
-
-		// 2.5.4.3 commonName (X.520 DN component)
-		Asn1(
-			'30',
-			Asn1(
-				'31',
-				Asn1(
-					'30',
-					Asn1('06', '550403'),
-					// TODO utf8 => punycode
-					Asn1('0c', Enc.strToHex(domains[0]))
-				)
-			)
-		),
-
-		// Public Key (RSA or EC)
-		asn1pubkey,
-
-		// Request Body
+		Asn1('30', Asn1('31', Asn1('30', Asn1('06', OID.commonName), Asn1('0c', hex(opts.domains[0]))))),
+		spki,
 		Asn1(
 			'a0',
 			Asn1(
 				'30',
-				// 1.2.840.113549.1.9.14 extensionRequest (PKCS #9 via CRMF)
-				Asn1('06', '2a864886f70d01090e'),
+				Asn1('06', OID.extensionRequest),
 				Asn1(
 					'31',
 					Asn1(
 						'30',
 						Asn1(
 							'30',
-							// 2.5.29.17 subjectAltName (X.509 extension)
-							Asn1('06', '551d11'),
+							Asn1('06', OID.subjectAltName),
 							Asn1(
 								'04',
 								Asn1(
 									'30',
-									domains
-										.map(function(d) {
-											// TODO utf8 => punycode
-											return Asn1('82', Enc.strToHex(d));
+									opts.domains
+										.map(function (d) {
+											return Asn1('82', hex(d));
 										})
 										.join('')
 								)
@@ -212,125 +155,47 @@ X509.packCsr = function(asn1pubkey, domains) {
 			)
 		)
 	);
+	if ('hex' === opts.encoding) {
+		return info;
+	}
+	return Buffer.from(info, 'hex');
 };
 
-// TODO finish this later
-// we want to parse the domains, the public key, and verify the signature
-CSR._info = function(der) {
-	// standard base64 PEM
+// DER, PEM or base64url CSR => { subject, altnames }
+CSR._info = function (der) {
 	if ('string' === typeof der && '-' === der[0]) {
-		der = PEM.parseBlock(der).bytes;
+		der = Buffer.from(der.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64');
+	} else if ('string' === typeof der) {
+		der = Buffer.from(der.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 	}
-	// jose urlBase64 not-PEM
-	if ('string' === typeof der) {
-		der = Enc.base64ToBuf(der);
+	var c = Asn1Parser.parse({ der: Uint8Array.from(der), verbose: true, json: false });
+	if (3 !== c.children.length) {
+		throw new Error("doesn't look like a certificate request: expected 3 parts");
 	}
-	// not supporting binary-encoded base64
-	var c = Asn1Parser.parse({ der: der, verbose: true, json: false });
-	var kty;
-	// A cert has 3 parts: cert, signature meta, signature
-	if (c.children.length !== 3) {
-		throw new Error(
-			"doesn't look like a certificate request: expected 3 parts of header"
-		);
-	}
-	var sig = c.children[2];
-	if (sig.children.length) {
-		// ASN1/X509 EC
-		sig = sig.children[0];
-		sig = Asn1(
-			'30',
-			UInt(Enc.bufToHex(sig.children[0].value)),
-			UInt(Enc.bufToHex(sig.children[1].value))
-		);
-		sig = Enc.hexToBuf(sig);
-		kty = 'EC';
-	} else {
-		// Raw RSA Sig
-		sig = sig.value;
-		kty = 'RSA';
-	}
-	//c.children[1]; // signature type
 	var req = c.children[0];
 	if (4 !== req.children.length) {
-		throw new Error(
-			"doesn't look like a certificate request: expected 4 parts to request"
-		);
+		throw new Error("doesn't look like a certificate request: expected 4 parts to request");
 	}
-	// 0 null
-	// 1 commonName / subject
-	var sub = Enc.bufToStr(
-		req.children[1].children[0].children[0].children[1].value
-	);
-	// 3 public key (type, key)
-	//console.log('oid', Enc.bufToHex(req.children[2].children[0].children[0].value));
-	var pub;
-	// TODO reuse ASN1 parser for these?
-	if ('EC' === kty) {
-		// throw away compression byte
-		pub = req.children[2].children[1].value.slice(1);
-		pub = { kty: kty, x: pub.slice(0, 32), y: pub.slice(32) };
-		while (0 === pub.x[0]) {
-			pub.x = pub.x.slice(1);
-		}
-		while (0 === pub.y[0]) {
-			pub.y = pub.y.slice(1);
-		}
-		if ((pub.x.length || pub.x.byteLength) > 48) {
-			pub.crv = 'P-521';
-		} else if ((pub.x.length || pub.x.byteLength) > 32) {
-			pub.crv = 'P-384';
-		} else {
-			pub.crv = 'P-256';
-		}
-		pub.x = Enc.bufToUrlBase64(pub.x);
-		pub.y = Enc.bufToUrlBase64(pub.y);
-	} else {
-		pub = req.children[2].children[1].children[0];
-		pub = {
-			kty: kty,
-			n: pub.children[0].value,
-			e: pub.children[1].value
-		};
-		while (0 === pub.n[0]) {
-			pub.n = pub.n.slice(1);
-		}
-		while (0 === pub.e[0]) {
-			pub.e = pub.e.slice(1);
-		}
-		pub.n = Enc.bufToUrlBase64(pub.n);
-		pub.e = Enc.bufToUrlBase64(pub.e);
-	}
-	// 4 extensions
-	var domains = req.children[3].children
-		.filter(function(seq) {
-			//  1.2.840.113549.1.9.14 extensionRequest (PKCS #9 via CRMF)
-			if ('2a864886f70d01090e' === Enc.bufToHex(seq.children[0].value)) {
-				return true;
-			}
-		})
-		.map(function(seq) {
-			return seq.children[1].children[0].children
-				.filter(function(seq2) {
-					// subjectAltName (X.509 extension)
-					if ('551d11' === Enc.bufToHex(seq2.children[0].value)) {
-						return true;
-					}
-				})
-				.map(function(seq2) {
-					return seq2.children[1].children[0].children.map(function(
-						name
-					) {
-						// TODO utf8 => punycode
-						return Enc.bufToStr(name.value);
-					});
-				})[0];
-		})[0];
-
-	return {
-		subject: sub,
-		altnames: domains,
-		jwk: pub,
-		signature: sig
+	var str = function (bytes) {
+		return Buffer.from(bytes).toString('utf8');
 	};
+	var oid = function (node) {
+		return Buffer.from(node.value).toString('hex');
+	};
+	var subject = str(req.children[1].children[0].children[0].children[1].value);
+	var altnames;
+	req.children[3].children.forEach(function (attr) {
+		if (OID.extensionRequest !== oid(attr.children[0])) {
+			return;
+		}
+		attr.children[1].children[0].children.forEach(function (ext) {
+			if (OID.subjectAltName !== oid(ext.children[0])) {
+				return;
+			}
+			altnames = ext.children[1].children[0].children.map(function (name) {
+				return str(name.value);
+			});
+		});
+	});
+	return { subject: subject, altnames: altnames };
 };
