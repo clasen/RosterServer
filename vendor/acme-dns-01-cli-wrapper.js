@@ -4,19 +4,6 @@ const legacyCli = require('./acme-dns-01-cli/index.js');
 const log = require('../lib/log.js')('acme');
 const dns = require('node:dns').promises;
 const { execFileSync } = require('node:child_process');
-let envFileLoadAttempted = false;
-
-function loadEnvFileSafely() {
-    if (envFileLoadAttempted) return;
-    envFileLoadAttempted = true;
-    try {
-        if (typeof process.loadEnvFile === 'function') {
-            process.loadEnvFile();
-        }
-    } catch {
-        // Ignore missing .env or unsupported runtime behavior.
-    }
-}
 
 function toPromise(fn, context) {
     if (typeof fn !== 'function') {
@@ -55,7 +42,6 @@ function toPromise(fn, context) {
 }
 
 module.exports.create = function create(config = {}) {
-    loadEnvFileSafely();
     const challenger = legacyCli.create(config);
     const propagationDelay = Number.isFinite(config.propagationDelay)
         ? config.propagationDelay

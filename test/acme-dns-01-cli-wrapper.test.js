@@ -56,6 +56,28 @@ describe('acme-dns-01-cli-wrapper manual DNS-01', () => {
         assert.strictEqual(fetchCalls, 0);
     });
 
+    it("does not load the application's .env file", () => {
+        const fs = require('node:fs');
+        const os = require('node:os');
+        const path = require('node:path');
+        const { execFileSync } = require('node:child_process');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roster-dotenv-'));
+        try {
+            fs.writeFileSync(path.join(dir, '.env'), 'ROSTER_DOTENV_PROBE=loaded\n');
+            const script = `require(${JSON.stringify(require.resolve('../vendor/acme-dns-01-cli-wrapper.js'))})` +
+                '.create({}); process.stdout.write(String(process.env.ROSTER_DOTENV_PROBE));';
+            const env = { ...process.env };
+            delete env.ROSTER_DOTENV_PROBE;
+            // Bun loads .env from the working directory itself; turn that off so
+            // only the wrapper could have loaded it.
+            const args = process.versions.bun ? ['--no-env-file', '-e', script] : ['-e', script];
+            const out = execFileSync(process.execPath, args, { cwd: dir, env, encoding: 'utf8' });
+            assert.strictEqual(out, 'undefined');
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('derives the zone from the challenge host', async () => {
         const challenger = manualChallenger();
         assert.deepStrictEqual(await challenger.zones({ dnsHost: '_acme-challenge.sub.example.com' }), ['sub.example.com']);
