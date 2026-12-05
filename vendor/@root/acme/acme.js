@@ -15,7 +15,6 @@ var http = require('./lib/node/http.js');
 var A = require('./account.js');
 var U = require('./utils.js');
 var E = require('./errors.js');
-var M = require('./maintainers.js');
 
 var native = require('./lib/native.js');
 var log = require('../../../lib/log.js')('acme');
@@ -68,7 +67,8 @@ ACME.create = function create(me) {
 	};
 
 	me.init = function (opts) {
-		M.init(me);
+		// Patched (roster-server): upstream registered maintainerEmail, timezone
+		// and locale with api.rootprojects.org here (maintainers.js, removed).
 
 		function fin(dir) {
 			me._directoryUrls = dir;

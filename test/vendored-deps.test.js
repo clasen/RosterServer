@@ -245,3 +245,27 @@ it('writes private keys and account keys readable by the owner only', { skip: (p
     // Public files keep the default mode.
     assert.notEqual(mode(path.join(live, 'cert.pem')) & 0o044, 0);
 });
+
+it('contacts only the ACME directory when the ACME client starts', async () => {
+    // Upstream ACME.js registered maintainerEmail, timezone and locale with
+    // api.rootprojects.org a few seconds after init (maintainers.js, removed).
+    const ACME = require('../vendor/@root/acme/acme.js');
+    const urls = [];
+    const directory = {
+        newNonce: 'https://acme.test/nonce', newAccount: 'https://acme.test/acct', newOrder: 'https://acme.test/order',
+        revokeCert: 'https://acme.test/revoke', keyChange: 'https://acme.test/key', meta: { termsOfService: 'https://acme.test/tos' }
+    };
+    const acme = ACME.create({
+        maintainerEmail: 'ops@example.com',
+        packageAgent: 'roster-test/1.0',
+        skipChallengeTest: true,
+        __timeout: 1,
+        __request: async opts => {
+            urls.push(opts.url);
+            return { statusCode: 200, headers: {}, body: directory };
+        }
+    });
+    await acme.init('https://acme.test/directory');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.deepEqual(urls, ['https://acme.test/directory']);
+});

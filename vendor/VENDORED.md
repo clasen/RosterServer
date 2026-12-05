@@ -102,6 +102,12 @@ git history (`git log -- vendor/greenlock`):
   certificates valid past 2049 (GeneralizedTime).
 - **`@root/acme`** `acme.js`: uses its own `lib/node/sha2.js`. A missing
   `packageAgent` throws instead of printing and calling `process.exit(1)`.
+- **`@root/acme`** `maintainers.js` (removed), `lib/native.js`: upstream sent
+  `maintainerEmail`, the timezone and the locale to `api.rootprojects.org` a
+  few seconds after every ACME client start, after solving a hashcash from the
+  same server. The project is abandoned, so whoever controls that domain would
+  receive them. The ACME client now talks only to the ACME directory and the
+  URLs it lists.
 - **Logging, all packages**: every logger comes from Roster's `lib/log.js` as
   `acme`, and the `console.*` calls that ran in production (ACME client,
   store, manager, request, DNS-01 cleanup notice) go through it. Plugin-author
