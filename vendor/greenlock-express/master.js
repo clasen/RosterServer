@@ -67,7 +67,8 @@ function range(n) {
 }
 
 Master._spawnWorkers = function(opts, greenlock) {
-    var numCpus = parseInt(process.env.NUMBER_OF_PROCESSORS, 10) || os.cpus().length;
+    // Patched (roster-server): the runtime's count, not the NUMBER_OF_PROCESSORS variable.
+    var numCpus = (os.availableParallelism ? os.availableParallelism() : os.cpus().length) || 1;
 
     // process rpc messages
     // start when dead

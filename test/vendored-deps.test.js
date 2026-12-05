@@ -269,3 +269,36 @@ it('contacts only the ACME directory when the ACME client starts', async () => {
     await new Promise(resolve => setTimeout(resolve, 100));
     assert.deepEqual(urls, ['https://acme.test/directory']);
 });
+
+// Upstream Greenlock threw away the staging URL, so `staging: true` ordered
+// from production, and switched to staging only on ENV=DEV|STAG or --staging.
+it('orders from the staging directory when, and only when, staging is set', async t => {
+    const Greenlock = require('../vendor/greenlock/greenlock.js');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'roster-staging-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const previousEnv = process.env.ENV;
+    process.env.ENV = 'staging';
+    process.argv.push('--staging');
+    t.after(() => {
+        process.argv.splice(process.argv.indexOf('--staging'), 1);
+        if (previousEnv === undefined) delete process.env.ENV;
+        else process.env.ENV = previousEnv;
+    });
+
+    const directoryFor = async staging => {
+        const greenlock = Greenlock.create({
+            maintainerEmail: 'ops@example.com', packageAgent: 'roster-test/1', packageRoot: root,
+            configDir: path.join(root, `greenlock-${staging}.d`), staging, renew: false, notify() {}
+        });
+        let used = null;
+        greenlock._acme = async (mconf, siteConf, directoryUrl) => {
+            used = directoryUrl;
+            throw new Error('stop before contacting the directory');
+        };
+        await assert.rejects(greenlock._order({}, { subject: 'example.com', altnames: ['example.com'] }), /stop before/);
+        return used;
+    };
+
+    assert.equal(await directoryFor(true), 'https://acme-staging-v02.api.letsencrypt.org/directory');
+    assert.equal(await directoryFor(false), 'https://acme-v02.api.letsencrypt.org/directory');
+});

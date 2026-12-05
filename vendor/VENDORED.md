@@ -125,6 +125,16 @@ git history (`git log -- vendor/greenlock`):
   process umask, usually leaving keys readable by every local user.
 - **`@root/mkdirp`** `mkdirp.js`: accepts `opts.mode` for the directories it
   creates.
+- **`greenlock`** `greenlock.js`, `lib/directory-url.js`: `staging: true`
+  orders from the Let's Encrypt staging directory. Upstream computed the
+  staging URL and discarded it, so the option only printed a warning and
+  certificates came from production; staging was reached only through
+  `ENV=DEV|STAG` or a `--staging` argument, which are now ignored.
+- **`greenlock-express`** `sni.js`, `master.js`: no longer read `ENV` (unknown
+  and invalid SNI names are always reported, at `debug`) or
+  `NUMBER_OF_PROCESSORS` (the runtime's CPU count is used). Roster's own
+  settings come only from the constructor; `vendor/` still honors `NODE_DEBUG`
+  (Node's convention) and the debug module's `DEBUG`.
 - **`greenlock`** `lib/vendored.js` (added), `plugins.js`,
   `lib/manager-wrapper.js`: plugin names resolve to the vendored copies.
 

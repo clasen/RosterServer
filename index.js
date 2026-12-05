@@ -454,9 +454,6 @@ class Roster {
             if (provided.propagationDelay === undefined) {
                 provided.propagationDelay = 120000;
             }
-            if (provided.autoContinue === undefined) {
-                provided.autoContinue = false;
-            }
             if (provided.dryRunDelay === undefined) {
                 provided.dryRunDelay = provided.propagationDelay;
             }
@@ -465,7 +462,6 @@ class Roster {
             this.dnsChallenge = {
                 module: defaultDnsChallengeModule,
                 propagationDelay: 120000,
-                autoContinue: false,
                 dryRunDelay: 120000
             };
         }
@@ -621,7 +617,6 @@ class Roster {
             if (shouldCombineWildcard) {
                 const dns01 = { ...this.dnsChallenge };
                 if (dns01.propagationDelay === undefined) dns01.propagationDelay = 60000;
-                if (dns01.autoContinue === undefined) dns01.autoContinue = false;
                 if (dns01.dryRunDelay === undefined) dns01.dryRunDelay = dns01.propagationDelay;
                 primarySite.challenges = { 'dns-01': dns01 };
             }
@@ -637,9 +632,6 @@ class Roster {
                 const dns01 = { ...this.dnsChallenge };
                 if (dns01.propagationDelay === undefined) {
                     dns01.propagationDelay = 60000; // 120s default for manual DNS (acme-dns-01-cli)
-                }
-                if (dns01.autoContinue === undefined) {
-                    dns01.autoContinue = false;
                 }
                 if (dns01.dryRunDelay === undefined) {
                     dns01.dryRunDelay = dns01.propagationDelay;

@@ -294,7 +294,7 @@ The legacy `cluster: true` launcher delegates process management to Greenlock an
 
 ## Certificates and DNS
 
-The default DNS-01 integration is a wrapper around `acme-dns-01-cli`, with `propagationDelay: 120000`, `autoContinue: false`, and `dryRunDelay` matching propagation delay. It does not call any DNS provider's API: you create the TXT records it logs, and it waits until public resolvers see them. `dnsChallenge: false` disables this integration, not HTTPS itself.
+The default DNS-01 integration is a wrapper around `acme-dns-01-cli`, with `propagationDelay: 120000` and `dryRunDelay` matching propagation delay. It does not call any DNS provider's API: you create the TXT records it logs, and it waits until public resolvers see them. `dnsChallenge: false` disables this integration, not HTTPS itself.
 
 Wildcard sites normally receive a separate wildcard certificate using DNS-01; apex/www use their regular certificate flow. `combineWildcardCerts: true` puts apex, www, and wildcard names on the primary certificate and requires DNS-01. `disableWildcard: true` ignores wildcard site registrations and discovery.
 
@@ -390,7 +390,7 @@ Pass operational settings through the constructor, using the consuming applicati
 | `port` | `443` | Default port for manual registrations and routing helpers. |
 | `hostname` | `::`, or `0.0.0.0` without IPv6 | Bind address in production and local mode. The default listens on all interfaces: dual stack where the host has an IPv6 address, IPv4 only otherwise. An explicit value is used as given. |
 | `minLocalPort`, `maxLocalPort` | `4000`, `9999` | Inclusive local assignment range. |
-| `staging` | `false` | ACME staging environment. |
+| `staging` | `false` | Issue from the Let's Encrypt staging directory; its certificates are not publicly trusted. |
 | `autoCertificates` | `true` | Certificate runtime during `init()`; disable for serving-only workers. |
 | `certificateRenewIntervalMs` | `43200000` (12h) | Roster renewal check interval; minimum `60000`. |
 | `closeTimeoutMs` | `30000` | Positive finite total shutdown deadline. |

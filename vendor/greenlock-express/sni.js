@@ -61,17 +61,13 @@ sni.create = function(greenlock, secureOpts) {
 
                 // Note: this does not replace tlsSocket.setSecureContext()
                 // as it only works when SNI has been sent
-                if (!/PROD/.test(process.env.ENV) || /DEV|STAG/.test(process.env.ENV)) {
-                    // Change this once
-                    // A) the 'notify' message passing is verified fixed in cluster mode
-                    // B) we have a good way to let people know their server isn't configured
-                    log.debug("SNI servername not configured; falling back to default context", {
-                        servername: servername
-                    });
-                    notify("servername_unknown", {
-                        servername: servername
-                    });
-                }
+                // Patched (roster-server): always notify; upstream skipped it when ENV said PROD.
+                log.debug("SNI servername not configured; falling back to default context", {
+                    servername: servername
+                });
+                notify("servername_unknown", {
+                    servername: servername
+                });
                 cb(null, getDefaultContext());
             })
             .catch(function(err) {
@@ -118,10 +114,8 @@ sni.create = function(greenlock, secureOpts) {
     function getFreshContext(servername) {
         var meta = getCachedMeta(servername);
         if (!meta && !validServername(servername)) {
-            if ((servername && !/PROD/.test(process.env.ENV)) || /DEV|STAG/.test(process.env.ENV)) {
-                // Change this once
-                // A) the 'notify' message passing is verified fixed in cluster mode
-                // B) we have a good way to let people know their server isn't configured
+            // Patched (roster-server): no longer depends on ENV.
+            if (servername) {
                 log.debug("Invalid SNI servername received; skipping certificate lookup", {
                     servername: servername
                 });

@@ -15,27 +15,18 @@ DIR._getDirectoryUrl = function(dirUrl, domain) {
 };
 
 // Handle staging URLs, pebble test server, etc
+// Patched (roster-server): staging comes only from the `staging` option.
+// Upstream also switched on ENV=DEV|STAG and a --staging argument.
 DIR._getDefaultDirectoryUrl = function(dirUrl, staging, domain) {
     var stagingUrl = 'https://acme-staging-v02.api.letsencrypt.org/directory';
     var stagingRe = /(^http:|staging|^127\.0\.|^::|localhost)/;
-    var env = '';
-    var args = [];
-    if ('undefined' !== typeof process) {
-        env = (process.env && process.env.ENV) || '';
-        args = (process.argv && process.argv.slice(1)) || [];
-    }
 
-    if (
-        staging ||
-        stagingRe.test(dirUrl) ||
-        args.includes('--staging') ||
-        /DEV|STAG/i.test(env)
-    ) {
+    if (staging || stagingRe.test(dirUrl)) {
         if (!stagingRe.test(dirUrl)) {
             dirUrl = stagingUrl;
         }
-        log.info('Staging ACME directory:', dirUrl, env);
-        log.warn('Staging mode: fake certificates for testing only', env, domain);
+        log.info('Staging ACME directory:', dirUrl);
+        log.warn('Staging mode: fake certificates for testing only', domain);
     }
 
     return dirUrl;

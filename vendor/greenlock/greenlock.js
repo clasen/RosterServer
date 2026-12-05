@@ -91,9 +91,13 @@ G.create = function(gconf) {
         // greenlock.challenges.get
         ChWrapper.wrap(greenlock);
 
-        DIR._getDefaultDirectoryUrl('', gconf.staging, '');
-        if (gconf.directoryUrl) {
-            gdefaults.directoryUrl = gconf.directoryUrl;
+        // Patched (roster-server): upstream computed the staging URL and threw
+        // it away, so `staging: true` still ordered from production.
+        var defaultDirectoryUrl = gconf.staging
+            ? DIR._getDefaultDirectoryUrl(gconf.directoryUrl || '', true, '')
+            : gconf.directoryUrl;
+        if (defaultDirectoryUrl) {
+            gdefaults.directoryUrl = defaultDirectoryUrl;
         }
 
         greenlock._defaults = gdefaults;
@@ -434,7 +438,7 @@ G.create = function(gconf) {
         // packageAgent, maintainerEmail
 
         var dirUrl = DIR._getDirectoryUrl(
-            siteConf.directoryUrl || mconf.directoryUrl,
+            siteConf.directoryUrl || mconf.directoryUrl || greenlock._defaults.directoryUrl,
             siteConf.subject
         );
 

@@ -290,7 +290,7 @@ describe('Roster', () => {
             assert.ok(require('path').isAbsolute(roster.dnsChallenge.module));
             assert.ok(roster.dnsChallenge.module.includes('acme-dns-01-cli-wrapper'));
             assert.strictEqual(roster.dnsChallenge.propagationDelay, 120000);
-            assert.strictEqual(roster.dnsChallenge.autoContinue, false);
+            assert.strictEqual('autoContinue' in roster.dnsChallenge, false);
             assert.strictEqual(roster.dnsChallenge.dryRunDelay, 120000);
         });
         it('normalizes explicit acme-dns-01-cli module to wrapper and sets default propagationDelay', () => {
@@ -298,7 +298,6 @@ describe('Roster', () => {
             assert.ok(require('path').isAbsolute(roster.dnsChallenge.module));
             assert.ok(roster.dnsChallenge.module.includes('acme-dns-01-cli-wrapper'));
             assert.strictEqual(roster.dnsChallenge.propagationDelay, 120000);
-            assert.strictEqual(roster.dnsChallenge.autoContinue, false);
             assert.strictEqual(roster.dnsChallenge.dryRunDelay, 120000);
         });
         it('keeps explicit non-cli dnsChallenge module as-is', () => {
@@ -306,7 +305,6 @@ describe('Roster', () => {
             assert.strictEqual(roster.dnsChallenge.module, 'acme-dns-01-route53');
             assert.strictEqual(roster.dnsChallenge.token, 'x');
             assert.strictEqual(roster.dnsChallenge.propagationDelay, 120000);
-            assert.strictEqual(roster.dnsChallenge.autoContinue, false);
             assert.strictEqual(roster.dnsChallenge.dryRunDelay, 120000);
         });
         it('normalizes explicit acme-dns-01-cli absolute path to wrapper', () => {
@@ -318,7 +316,6 @@ describe('Roster', () => {
             assert.ok(require('path').isAbsolute(roster.dnsChallenge.module));
             assert.ok(roster.dnsChallenge.module.includes('acme-dns-01-cli-wrapper'));
             assert.strictEqual(roster.dnsChallenge.propagationDelay, 120000);
-            assert.strictEqual(roster.dnsChallenge.autoContinue, false);
             assert.strictEqual(roster.dnsChallenge.dryRunDelay, 120000);
         });
         it('allows disabling DNS challenge with dnsChallenge: false', () => {
@@ -789,7 +786,6 @@ describe('Roster generateConfigJson', () => {
                 dnsChallenge: {
                     module: 'acme-dns-01-cli',
                     propagationDelay: 120000,
-                    autoContinue: false,
                     dryRunDelay: 120000
                 }
             });
@@ -824,7 +820,6 @@ describe('Roster generateConfigJson', () => {
                 dnsChallenge: {
                     module: 'acme-dns-01-cli',
                     propagationDelay: 120000,
-                    autoContinue: false,
                     dryRunDelay: 120000
                 }
             });

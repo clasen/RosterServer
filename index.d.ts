@@ -77,7 +77,6 @@ declare namespace Roster {
         verifyDnsBeforeContinue?: boolean;
         dnsResolvers?: string[];
         dnsPollDebug?: boolean;
-        autoContinue?: boolean;
         /** Provider-specific options passed to the DNS plugin. */
         [option: string]: unknown;
     }
